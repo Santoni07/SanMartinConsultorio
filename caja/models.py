@@ -418,6 +418,12 @@ class MovimientoCaja(models.Model):
         decimal_places=2,
         default=0
     )
+    retencion_aplicada = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        verbose_name="Retención aplicada a la prestación"
+    )
 
     # ==================================================
     # META
@@ -905,6 +911,16 @@ class DetalleMovimientoCaja(models.Model):
         blank=True,
         verbose_name="Honorario médico reconocido por Obra Social"
     )
+    # ==========================================
+    # RETENCIÓN APLICADA A LA PRESTACIÓN
+    # ==========================================
+
+    retencion_aplicada = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        verbose_name="Retención aplicada"
+    )
     class Meta:
 
         verbose_name = "Detalle de Movimiento"
@@ -1020,6 +1036,11 @@ class DetalleMovimientoCaja(models.Model):
         self.importe_neto = (
             self.importe
             - self.importe_iva
+            - (
+                Decimal(self.retencion_aplicada or 0)
+                if not es_obra_social
+                else Decimal("0.00")
+            )
         )
 
         # ==========================================

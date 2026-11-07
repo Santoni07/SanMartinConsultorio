@@ -932,834 +932,679 @@ def registrar_movimiento(request):
 
     return render_formulario(form)
 @login_required
+
+
+
+@login_required
 @transaction.atomic
 def registrar_cobro(request):
 
+    from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
     centro_medico = obtener_centro_activo(request)
 
-    # =====================================
-    # VALIDACIONES DE CAJA
-    # =====================================
-
     if not validar_permiso_caja(request):
-
         messages.error(
             request,
-            'No tiene permisos para acceder a la caja de esta sede.'
+            "No tiene permisos para acceder a la caja de esta sede."
         )
-
-        return redirect(
-            'turnos:ver_disponibilidad'
-        )
+        return redirect("turnos:ver_disponibilidad")
 
     if not centro_medico:
-
         messages.error(
             request,
-            'No hay una sede activa seleccionada.'
+            "No hay una sede activa seleccionada."
         )
+        return redirect("caja_home")
 
-        return redirect(
-            'caja_home'
+    caja = obtener_caja_abierta(centro_medico)
+
+    if not caja:
+        messages.error(
+            request,
+            "Primero debe abrir la caja de esta sede."
         )
-
-    caja = obtener_caja_abierta(
-        centro_medico
-    )
-
-    # =====================================
-    # MEDIOS DE PAGO
-    # =====================================
+        return redirect("abrir_caja")
 
     medios_pago = MedioPago.objects.filter(
         activo=True
-    ).order_by(
-        "nombre"
+    ).order_by("nombre")
+
+    contexto = {
+        "caja": caja,
+        "centro_medico": centro_medico,
+        "medios_pago": medios_pago,
+    }
+
+    if request.method != "POST":
+        contexto["form"] = CobroConsultaForm(
+            centro_medico=centro_medico
+        )
+        return render(
+            request,
+            "caja/registrar_cobro.html",
+            contexto
+        )
+
+    form = CobroConsultaForm(
+        request.POST,
+        centro_medico=centro_medico
     )
 
-    if not caja:
+    contexto["form"] = form
+
+    # ==========================================
+    # VALIDAR FORMULARIO
+    # ==========================================
+
+    if not form.is_valid():
+
+        print("\n========== ERROR FORMULARIO COBRO ==========")
+        print(form.errors.as_json())
+        print("============================================\n")
+
+        for campo, errores in form.errors.items():
+
+            nombre = (
+                form.fields[campo].label or campo
+                if campo in form.fields
+                else campo
+            )
+
+            for error in errores:
+                messages.error(
+                    request,
+                    f"{nombre}: {error}"
+                )
+
+        return render(
+            request,
+            "caja/registrar_cobro.html",
+            contexto
+        )
+
+    turno = form.cleaned_data["turno"]
+    paciente = turno.paciente
+    obra_social = paciente.obrasocial
+    plan = paciente.plan_obra_social
+
+    cero = Decimal("0.00")
+    centavo = Decimal("0.01")
+
+    try:
+
+        # ==========================================
+        # LEER Y VALIDAR PRESTACIONES
+        # ==========================================
+
+        detalles = json.loads(
+            request.POST.get("detalles_json") or "[]"
+        )
+
+        if not isinstance(detalles, list) or not detalles:
+            raise ValueError(
+                "Debe agregar al menos una prestación."
+            )
+
+        detalles_validados = []
+        total_prestaciones = cero
+        total_a_cobrar_paciente = cero
+        neto_particulares = cero
+
+        for item in detalles:
+
+            if not isinstance(item, dict):
+                raise ValueError(
+                    "El detalle de prestación es inválido."
+                )
+
+            origen = item.get("origen")
+            identificador = item.get("id")
+
+            cantidad_decimal = Decimal(
+                str(item.get("cantidad", 1))
+            )
+
+            if (
+                not cantidad_decimal.is_finite()
+                or cantidad_decimal != cantidad_decimal.to_integral_value()
+                or not 1 <= cantidad_decimal <= 100
+            ):
+                raise ValueError(
+                    "La cantidad de la prestación es inválida."
+                )
+
+            cantidad = int(cantidad_decimal)
+
+            # ======================================
+            # PARTICULAR
+            # ======================================
+
+            if origen == "PARTICULAR":
+
+                concepto = (
+                    ConceptoFacturacion.objects
+                    .select_related("nomenclador")
+                    .filter(
+                        pk=identificador,
+                        activo=True,
+                        nomenclador__isnull=False
+                    )
+                    .first()
+                )
+
+                if not concepto:
+                    raise ValueError(
+                        "El concepto particular no existe "
+                        "o no está activo."
+                    )
+
+                importe = Decimal(
+                    str(concepto.importe_particular)
+                )
+
+                if not importe.is_finite() or importe < 0:
+                    raise ValueError(
+                        "El importe particular es inválido."
+                    )
+
+                bruto_item = importe * cantidad
+
+                total_a_cobrar_paciente += bruto_item
+
+                iva_item = (
+                    bruto_item
+                    * Decimal(concepto.porcentaje_iva or 0)
+                    / Decimal("100")
+                )
+
+                neto_item = bruto_item - iva_item
+                neto_particulares += neto_item
+
+                objeto = concepto
+
+            # ======================================
+            # OBRA SOCIAL
+            # ======================================
+
+            elif origen == "OBRA_SOCIAL":
+
+                if (
+                    obra_social is None
+                    or obra_social.es_particular
+                ):
+                    raise ValueError(
+                        "El paciente no tiene una obra social válida."
+                    )
+
+                filtros = {
+                    "pk": identificador,
+                    "estado": "ACTIVA",
+                    "obra_social": obra_social,
+                }
+
+                if obra_social.usa_planes:
+
+                    if (
+                        not plan
+                        or plan.obra_social_id != obra_social.id
+                    ):
+                        raise ValueError(
+                            "El paciente no tiene un plan válido "
+                            "para su obra social."
+                        )
+
+                    filtros["plan"] = plan
+
+                else:
+                    filtros["plan__isnull"] = True
+
+                prestacion = (
+                    PrestacionPlan.objects
+                    .select_related(
+                        "nomenclador",
+                        "obra_social",
+                        "plan",
+                        "proveedor"
+                    )
+                    .filter(**filtros)
+                    .first()
+                )
+
+                if not prestacion:
+                    raise ValueError(
+                        "La prestación no pertenece a la "
+                        "obra social y plan del paciente."
+                    )
+
+                importe = Decimal(str(prestacion.valor))
+
+                if not importe.is_finite() or importe < 0:
+                    raise ValueError(
+                        "El importe del convenio es inválido."
+                    )
+
+                if prestacion.tiene_coseguro:
+
+                    coseguro = Decimal(
+                        str(prestacion.importe_coseguro or 0)
+                    )
+
+                    if not coseguro.is_finite() or coseguro < 0:
+                        raise ValueError(
+                            "El coseguro es inválido."
+                        )
+
+                    total_a_cobrar_paciente += (
+                        cantidad * coseguro
+                    )
+
+                if prestacion.tiene_copago:
+
+                    copago = Decimal(
+                        str(prestacion.importe_copago or 0)
+                    )
+
+                    if not copago.is_finite() or copago < 0:
+                        raise ValueError(
+                            "El copago es inválido."
+                        )
+
+                    total_a_cobrar_paciente += (
+                        cantidad * copago
+                    )
+
+                objeto = prestacion
+                neto_item = cero
+
+            else:
+                raise ValueError(
+                    "Origen de prestación inválido."
+                )
+
+            total_prestaciones += importe * cantidad
+
+            detalles_validados.append({
+                "origen": origen,
+                "cantidad": cantidad,
+                "importe": importe,
+                "objeto": objeto,
+                "neto_item": neto_item,
+            })
+
+        # ==========================================
+        # VALIDAR MEDIOS DE PAGO
+        # ==========================================
+
+        medios_pago_data = json.loads(
+            request.POST.get("medios_pago_json") or "[]"
+        )
+
+        if not isinstance(medios_pago_data, list):
+            raise ValueError(
+                "Los medios de pago son inválidos."
+            )
+
+        total_medios = cero
+        pagos_validados = []
+
+        for item in medios_pago_data:
+
+            if not isinstance(item, dict):
+                raise ValueError(
+                    "El medio de pago es inválido."
+                )
+
+            medio = MedioPago.objects.filter(
+                pk=item.get("medio"),
+                activo=True
+            ).first()
+
+            if not medio:
+                raise ValueError(
+                    "El medio de pago no existe o está inactivo."
+                )
+
+            importe_pago = Decimal(
+                str(item.get("importe", 0))
+            )
+
+            if (
+                not importe_pago.is_finite()
+                or importe_pago <= 0
+            ):
+                raise ValueError(
+                    "El importe del medio de pago es inválido."
+                )
+
+            total_medios += importe_pago
+
+            pagos_validados.append({
+                "medio": medio,
+                "importe": importe_pago,
+            })
+
+        diferencia = (
+            total_a_cobrar_paciente - total_medios
+        )
+
+        if abs(diferencia) > centavo:
+
+            if diferencia > 0:
+                raise ValueError(
+                    f"Faltan cobrar ${diferencia:.2f}."
+                )
+
+            raise ValueError(
+                f"Existe un excedente de "
+                f"${abs(diferencia):.2f}."
+            )
+
+        # ==========================================
+        # VALIDAR RETENCIÓN
+        # ==========================================
+
+        if "retencion_monto" in form.fields:
+            valor_retencion = form.cleaned_data.get(
+                "retencion_monto"
+            )
+        else:
+            valor_retencion = request.POST.get(
+                "retencion_monto", "0"
+            )
+
+        retencion = Decimal(
+            str(valor_retencion or "0")
+        )
+
+        if not retencion.is_finite():
+            raise ValueError(
+                "La retención debe ser un importe válido."
+            )
+
+        retencion = retencion.quantize(
+            centavo,
+            rounding=ROUND_HALF_UP
+        )
+
+        if retencion < 0:
+            raise ValueError(
+                "La retención no puede ser negativa."
+            )
+
+        if "retencion_motivo" in form.fields:
+            motivo_retencion = (
+                form.cleaned_data.get("retencion_motivo")
+                or request.POST.get("retencion_motivo")
+                or ""
+            ).strip()
+        else:
+            motivo_retencion = (
+                request.POST.get("retencion_motivo")
+                or ""
+            ).strip()
+
+        if len(motivo_retencion) > 255:
+            raise ValueError(
+                "El motivo de la retención es demasiado largo."
+            )
+
+        # ==========================================
+        # MOTIVO OBLIGATORIO SI HAY RETENCIÓN
+        # ==========================================
+
+        if retencion > cero and not motivo_retencion:
+
+            messages.error(
+                request,
+                "El campo Motivo de la Retención es obligatorio."
+            )
+
+            print(
+                "\nERROR COBRO: Retención ingresada "
+                "sin motivo."
+            )
+
+            return render(
+                request,
+                "caja/registrar_cobro.html",
+                contexto
+            )
+
+        if retencion > cero:
+
+            if any(
+                item["origen"] != "PARTICULAR"
+                for item in detalles_validados
+            ):
+                raise ValueError(
+                    "La retención general solo puede "
+                    "aplicarse a prestaciones particulares."
+                )
+
+            if retencion > neto_particulares:
+                raise ValueError(
+                    "La retención supera el neto "
+                    "de las prestaciones particulares."
+                )
+
+    except (
+        ValueError,
+        TypeError,
+        InvalidOperation,
+        OverflowError
+    ) as error:
+
+        print("\n========== ERROR REGISTRAR COBRO ==========")
+        print(type(error).__name__, str(error))
+        print("===========================================\n")
 
         messages.error(
             request,
-            'Primero debe abrir la caja de esta sede.'
+            f"No se pudo registrar el cobro: {error}"
         )
 
-        return redirect(
-            'abrir_caja'
+        return render(
+            request,
+            "caja/registrar_cobro.html",
+            contexto
         )
 
-    # =====================================
-    # POST
-    # =====================================
+    # ==========================================
+    # CREAR MOVIMIENTO DE CAJA
+    # ==========================================
 
-    if request.method == 'POST':
+    movimiento = form.save(commit=False)
 
-        form = CobroConsultaForm(
-            request.POST,
-            centro_medico=centro_medico
-        )
+    movimiento.caja = caja
+    movimiento.centro_medico = centro_medico
+    movimiento.turno = turno
+    movimiento.paciente = paciente
+    movimiento.tipo = "INGRESO"
+    movimiento.creado_por = request.user
+    movimiento.estado = "ACTIVO"
 
-        print("=" * 80)
+    movimiento.concepto = "Cobro de prestaciones"
 
-        print(
-            "FORM ES V├üLIDO:",
-            form.is_valid()
-        )
+    movimiento.importe = cero
+    movimiento.importe_bruto = cero
+    movimiento.importe_iva = cero
+    movimiento.importe_neto = cero
+    movimiento.importe_medico = cero
+    movimiento.importe_consultorio = cero
 
-        if not form.is_valid():
-            print(form.errors)
+    movimiento.retencion_monto = retencion
+    movimiento.retencion_motivo = motivo_retencion
 
-        if form.is_valid():
+    movimiento.save()
 
-            print("=" * 80)
+    # ==========================================
+    # DISTRIBUCIÓN DE RETENCIÓN
+    # ==========================================
 
-            turno = form.cleaned_data[
-                "turno"
-            ]
+    retencion_restante = retencion
+    base_restante = neto_particulares
 
-            # =====================================
-            # LEER DETALLES
-            # =====================================
+    # ==========================================
+    # CREAR DETALLES DE PRESTACIONES
+    # ==========================================
 
-            detalles_json = request.POST.get(
-                "detalles_json"
+    for orden, item in enumerate(
+        detalles_validados,
+        start=1
+    ):
+
+        origen = item["origen"]
+        cantidad = item["cantidad"]
+        objeto = item["objeto"]
+
+        if origen == "PARTICULAR":
+
+            detalle = DetalleMovimientoCaja(
+                movimiento=movimiento,
+                concepto_facturacion=objeto,
+                prestacion_obra_social=None,
+                fecha_prestacion=turno.fecha,
+                cantidad=cantidad,
+                orden=orden,
             )
 
-            if not detalles_json:
+            base_item = item["neto_item"]
 
-                messages.error(
-                    request,
-                    "Debe agregar al menos una prestaci├│n."
+            if retencion_restante > cero and base_restante > cero:
+
+                retencion_item = (
+                    retencion_restante
+                    * base_item
+                    / base_restante
+                ).quantize(
+                    centavo,
+                    rounding=ROUND_HALF_UP
                 )
 
-                return render(
-                    request,
-                    "caja/registrar_cobro.html",
-                    {
-                        "form": form,
-                        "caja": caja,
-                        "centro_medico": centro_medico,
-                        "medios_pago": medios_pago,
-                    },
-                )
-
-            try:
-
-                detalles = json.loads(
-                    detalles_json
-                )
-
-            except json.JSONDecodeError:
-
-                messages.error(
-                    request,
-                    "Error al procesar las prestaciones."
-                )
-
-                return render(
-                    request,
-                    "caja/registrar_cobro.html",
-                    {
-                        "form": form,
-                        "caja": caja,
-                        "centro_medico": centro_medico,
-                        "medios_pago": medios_pago,
-                    },
-                )
-
-            if not detalles:
-
-                messages.error(
-                    request,
-                    "Debe agregar al menos una prestaci├│n."
-                )
-
-                return render(
-                    request,
-                    "caja/registrar_cobro.html",
-                    {
-                        "form": form,
-                        "caja": caja,
-                        "centro_medico": centro_medico,
-                        "medios_pago": medios_pago,
-                    },
-                )
-
-            # =====================================
-            # CALCULAR VALOR DE PRESTACIONES
-            # Y MONTO A COBRAR AL PACIENTE
-            # =====================================
-
-            total_prestaciones = Decimal(
-                "0.00"
-            )
-
-            total_a_cobrar_paciente = Decimal(
-                "0.00"
-            )
-
-            for detalle in detalles:
-
-                cantidad = Decimal(
-                    str(
-                        detalle.get(
-                            "cantidad",
-                            1
-                        )
-                    )
-                )
-
-                importe = Decimal(
-                    str(
-                        detalle.get(
-                            "importe",
-                            0
-                        )
-                    )
-                )
-
-                subtotal = (
-                    cantidad * importe
-                )
-
-                # Valor econ├│mico de la prestaci├│n
-                total_prestaciones += subtotal
-
-                origen = detalle.get(
-                    "origen"
-                )
-
-                # =================================
-                # PARTICULAR
-                # =================================
-
-                if origen == "PARTICULAR":
-
-                    # Particular lo paga
-                    # completamente el paciente.
-
-                    total_a_cobrar_paciente += (
-                        subtotal
-                    )
-
-                # =================================
-                # OBRA SOCIAL
-                # =================================
-
-                elif origen == "OBRA_SOCIAL":
-
-                    # =================================
-                    # OBTENER PRESTACI├ôN DEL CONVENIO
-                    # =================================
-
-                    prestacion = (
-                        PrestacionPlan.objects
-                        .filter(
-                            pk=detalle.get("id"),
-                            estado="ACTIVA",
-                        )
-                        .first()
-                    )
-
-                    if not prestacion:
-
-                        raise ValueError(
-                            "La prestaci├│n de Obra Social no existe "
-                            "o no se encuentra activa."
-                        )
-
-                    # =================================
-                    # COSEGURO
-                    # =================================
-                    #
-                    # El coseguro lo paga el paciente.
-                    # =================================
-
-                    if prestacion.tiene_coseguro:
-
-                        coseguro = Decimal(
-                            str(
-                                prestacion.importe_coseguro
-                                or 0
-                            )
-                        )
-
-                        total_a_cobrar_paciente += (
-                            cantidad * coseguro
-                        )
-
-                    # =================================
-                    # COPAGO
-                    # =================================
-                    #
-                    # El copago tambi├®n lo paga el
-                    # paciente.
-                    #
-                    # IMPORTANTE:
-                    # NO se descuenta del importe que
-                    # posteriormente paga la OS.
-                    # =================================
-
-                    if prestacion.tiene_copago:
-
-                        copago = Decimal(
-                            str(
-                                prestacion.importe_copago
-                                or 0
-                            )
-                        )
-
-                        total_a_cobrar_paciente += (
-                            cantidad * copago
-                        )
-
-                else:
-
-                    raise ValueError(
-                        "Origen de prestaci├│n inv├ílido."
-                    )
-
-            # =====================================
-            # LEER MEDIOS DE PAGO
-            # =====================================
-
-            medios_pago_json = request.POST.get(
-                "medios_pago_json"
-            )
-
-            # Solamente exigimos medios de pago
-            # cuando realmente el paciente
-            # tiene algo que pagar.
-            #
-            # Puede ser:
-            #
-            # - Particular
-            # - Coseguro
-            # - Copago
-
-            if (
-                total_a_cobrar_paciente
-                > Decimal("0.00")
-            ):
-
-                if not medios_pago_json:
-
-                    messages.error(
-                        request,
-                        "Debe agregar al menos un medio de pago."
-                    )
-
-                    return render(
-                        request,
-                        "caja/registrar_cobro.html",
-                        {
-                            "form": form,
-                            "caja": caja,
-                            "centro_medico": centro_medico,
-                            "medios_pago": medios_pago,
-                        },
-                    )
-
-                try:
-
-                    medios_pago_data = json.loads(
-                        medios_pago_json
-                    )
-
-                except json.JSONDecodeError:
-
-                    messages.error(
-                        request,
-                        "Error al procesar los medios de pago."
-                    )
-
-                    return render(
-                        request,
-                        "caja/registrar_cobro.html",
-                        {
-                            "form": form,
-                            "caja": caja,
-                            "centro_medico": centro_medico,
-                            "medios_pago": medios_pago,
-                        },
-                    )
-
-            else:
-
-                # Obra Social sin coseguro ni copago:
-                # no existe dinero recibido
-                # del paciente.
-
-                medios_pago_data = []
-
-            # =====================================
-            # VALIDAR TOTAL REAL COBRADO
-            # =====================================
-
-            total_medios = Decimal(
-                "0.00"
-            )
-
-            for medio in medios_pago_data:
-
-                total_medios += Decimal(
-                    str(
-                        medio.get(
-                            "importe",
-                            0
-                        )
-                    )
-                )
-
-            if abs(
-                total_a_cobrar_paciente
-                - total_medios
-            ) > Decimal("0.01"):
-
-                diferencia = (
-                    total_a_cobrar_paciente
-                    - total_medios
-                )
-
-                if diferencia > 0:
-
-                    messages.error(
-                        request,
-                        f"El cobro no puede registrarse. "
-                        f"Faltan cobrar "
-                        f"${diferencia:.2f}."
-                    )
-
-                else:
-
-                    messages.error(
-                        request,
-                        f"El cobro no puede registrarse. "
-                        f"Existe un excedente de "
-                        f"${abs(diferencia):.2f}."
-                    )
-
-                return render(
-                    request,
-                    "caja/registrar_cobro.html",
-                    {
-                        "form": form,
-                        "caja": caja,
-                        "centro_medico": centro_medico,
-                        "medios_pago": medios_pago,
-                    },
-                )
-
-            # =====================================
-            # CREAR MOVIMIENTO
-            # =====================================
-
-            movimiento = form.save(
-                commit=False
-            )
-
-            movimiento.caja = caja
-
-            movimiento.centro_medico = (
-                centro_medico
-            )
-
-            movimiento.turno = turno
-
-            movimiento.paciente = (
-                turno.paciente
-            )
-
-            movimiento.tipo = "INGRESO"
-
-            movimiento.creado_por = (
-                request.user
-            )
-
-            movimiento.estado = "ACTIVO"
-
-            # Los importes se calculan
-            # posteriormente desde los detalles.
-
-            movimiento.concepto = (
-                "Cobro de prestaciones"
-            )
-
-            movimiento.importe = 0
-            movimiento.importe_bruto = 0
-            movimiento.importe_iva = 0
-            movimiento.importe_neto = 0
-            movimiento.importe_medico = 0
-            movimiento.importe_consultorio = 0
-
-            movimiento.save()
-
-            # =====================================
-            # RECORRER PRESTACIONES
-            # =====================================
-
-            orden = 1
-
-            for item in detalles:
-
-                origen = item.get(
-                    "origen"
-                )
-
-                cantidad = int(
-                    item.get(
-                        "cantidad",
-                        1
-                    )
-                )
-
-                # =================================
-                # PARTICULAR
-                # =================================
-
-                if origen == "PARTICULAR":
-
-                    concepto = get_object_or_404(
-                        ConceptoFacturacion.objects.select_related(
-                            "nomenclador",
-                            "proveedor",
-                        ),
-                        pk=item["id"],
-                        activo=True
-                    )
-
-                    detalle = DetalleMovimientoCaja(
-                        movimiento=movimiento,
-                        concepto_facturacion=concepto,
-                        prestacion_obra_social=None,
-                        fecha_prestacion=turno.fecha,
-                        cantidad=cantidad,
-                        orden=orden,
-                    )
-
-                # =================================
-                # OBRA SOCIAL
-                # =================================
-
-                elif origen == "OBRA_SOCIAL":
-
-                    prestacion = get_object_or_404(
-                        PrestacionPlan.objects.select_related(
-                            "nomenclador",
-                            "obra_social",
-                            "plan",
-                            "proveedor",
-                        ),
-                        pk=item["id"],
-                        estado="ACTIVA"
-                    )
-
-                    # =================================
-                    # COSEGURO COBRADO AL PACIENTE
-                    # =================================
-                    #
-                    # Si tiene coseguro, anteriormente
-                    # ya validamos que ese importe fue
-                    # pagado.
-                    # =================================
-
-                    coseguro_cobrado = (
-                        prestacion.tiene_coseguro
-                        and prestacion.importe_coseguro
-                        and prestacion.importe_coseguro
-                            > Decimal("0.00")
-                    )
-
-                    # =================================
-                    # COPAGO COBRADO AL PACIENTE
-                    # =================================
-                    #
-                    # Si tiene copago, anteriormente
-                    # tambi├®n validamos que ese importe
-                    # fue pagado.
-                    # =================================
-
-                    copago_cobrado = (
-                        prestacion.tiene_copago
-                        and prestacion.importe_copago
-                        and prestacion.importe_copago
-                            > Decimal("0.00")
-                    )
-
-                    # =================================
-                    # CREAR DETALLE
-                    # =================================
-
-                    detalle = DetalleMovimientoCaja(
-
-                        movimiento=movimiento,
-
-                        concepto_facturacion=None,
-
-                        prestacion_obra_social=prestacion,
-
-                        fecha_prestacion=turno.fecha,
-
-                        cantidad=cantidad,
-
-                        orden=orden,
-
-                        # =============================
-                        # COSEGURO
-                        # =============================
-
-                        coseguro_cobrado=bool(
-                            coseguro_cobrado
-                        ),
-
-                        coseguro_liquidado=False,
-
-                        # =============================
-                        # COPAGO
-                        # =============================
-
-                        copago_cobrado=bool(
-                            copago_cobrado
-                        ),
-
-                        copago_liquidado=False,
-
-                        # =============================
-                        # OBRA SOCIAL
-                        # =============================
-
-                        obra_social_cobrada=False,
-
-                        fecha_cobro_obra_social=None,
-
-                        honorario_os_liquidado=False,
-                    )
-
-                # =================================
-                # ORIGEN INCORRECTO
-                # =================================
-
-                else:
-
-                    raise ValueError(
-                        "Origen de prestaci├│n inv├ílido."
-                    )
-
-                # =================================
-                # GUARDAR DETALLE
-                # =================================
-                #
-                # El modelo copia la fotograf├¡a
-                # econ├│mica de la prestaci├│n:
-                #
-                # - valor
-                # - coseguro
-                # - copago
-                # - IVA
-                # - honorarios
-                # - consultorio
-                # - proveedor
-                # =================================
-
-                detalle.save()
-
-                orden += 1
-
-            # =====================================
-            # DESCRIPCI├ôN DEL MOVIMIENTO
-            # =====================================
-
-            if len(detalles) == 1:
-
-                item = detalles[0]
-
-                origen = item.get(
-                    "origen"
-                )
-
-                # =================================
-                # PARTICULAR
-                # =================================
-
-                if origen == "PARTICULAR":
-
-                    concepto = (
-                        ConceptoFacturacion.objects
-                        .select_related(
-                            "nomenclador"
-                        )
-                        .get(
-                            pk=item["id"]
-                        )
-                    )
-
-                    movimiento.concepto_facturacion = (
-                        concepto
-                    )
-
-                    movimiento.concepto = (
-                        f"{concepto.nomenclador.codigo} - "
-                        f"{concepto.nomenclador.descripcion}"
-                    )
-
-                # =================================
-                # OBRA SOCIAL
-                # =================================
-
-                elif origen == "OBRA_SOCIAL":
-
-                    prestacion = (
-                        PrestacionPlan.objects
-                        .select_related(
-                            "nomenclador"
-                        )
-                        .get(
-                            pk=item["id"]
-                        )
-                    )
-
-                    movimiento.concepto_facturacion = (
-                        None
-                    )
-
-                    movimiento.concepto = (
-                        f"{prestacion.nomenclador.codigo} - "
-                        f"{prestacion.nomenclador.descripcion}"
-                    )
-
-                else:
-
-                    movimiento.concepto_facturacion = (
-                        None
-                    )
-
-                    movimiento.concepto = (
-                        "Cobro de prestaci├│n"
-                    )
-
-            # =====================================
-            # VARIAS PRESTACIONES
-            # =====================================
-
-            else:
-
-                movimiento.concepto_facturacion = (
-                    None
-                )
-
-                movimiento.concepto = (
-                    f"{len(detalles)} prestaciones"
-                )
-
-            movimiento.save(
-                update_fields=[
-                    "concepto",
-                    "concepto_facturacion",
-                ]
-            )
-
-            # =====================================
-            # MEDIOS DE PAGO
-            # =====================================
-            #
-            # PARTICULAR:
-            # se crean normalmente.
-            #
-            # OBRA SOCIAL CON COSEGURO:
-            # se registra el coseguro.
-            #
-            # OBRA SOCIAL CON COPAGO:
-            # se registra el copago.
-            #
-            # OBRA SOCIAL SIN COSEGURO NI COPAGO:
-            # medios_pago_data est├í vac├¡o.
-            # =====================================
-
-            for item in medios_pago_data:
-
-                medio = MedioPago.objects.get(
-                    pk=item["medio"]
-                )
-
-                DetalleMedioPago.objects.create(
-                    movimiento=movimiento,
-                    medio_pago=medio,
-                    importe=Decimal(
-                        str(
-                            item["importe"]
-                        )
-                    )
-                )
-
-            # =====================================
-            # MENSAJE FINAL
-            # =====================================
-
-            detalles_mensaje = [
-
-                f"Paciente: "
-                f"{movimiento.paciente}",
-
-                f"Prestaciones: "
-                f"{len(detalles)}",
-
-                f"Valor prestaciones: "
-                f"${movimiento.importe}",
-
-            ]
-
-            if (
-                total_a_cobrar_paciente
-                > Decimal("0.00")
-            ):
-
-                detalles_mensaje.append(
-                    f"Cobrado al paciente: "
-                    f"${total_a_cobrar_paciente}"
+                retencion_item = min(
+                    retencion_item,
+                    retencion_restante,
+                    base_item
                 )
 
             else:
+                retencion_item = cero
 
-                detalles_mensaje.append(
-                    "Cobrado al paciente: $0.00 "
-                    "(Obra Social)"
-                )
+            detalle.retencion_aplicada = retencion_item
 
-            mostrar_exito(
-                request,
-                titulo="Cobro registrado",
-                mensaje=(
-                    "La prestaci├│n fue registrada "
-                    "correctamente."
-                ),
-                icono="bi-cash-coin",
-                detalles=detalles_mensaje,
+            retencion_restante -= retencion_item
+            base_restante -= base_item
+
+        else:
+
+            prestacion = objeto
+
+            coseguro_cobrado = bool(
+                prestacion.tiene_coseguro
+                and (prestacion.importe_coseguro or 0) > cero
             )
 
-            return redirect(
-                "caja_home"
+            copago_cobrado = bool(
+                prestacion.tiene_copago
+                and (prestacion.importe_copago or 0) > cero
             )
 
-    # =====================================
-    # GET
-    # =====================================
+            detalle = DetalleMovimientoCaja(
+                movimiento=movimiento,
+                concepto_facturacion=None,
+                prestacion_obra_social=prestacion,
+                fecha_prestacion=turno.fecha,
+                cantidad=cantidad,
+                orden=orden,
+                coseguro_cobrado=coseguro_cobrado,
+                coseguro_liquidado=False,
+                copago_cobrado=copago_cobrado,
+                copago_liquidado=False,
+                obra_social_cobrada=False,
+                fecha_cobro_obra_social=None,
+                honorario_os_liquidado=False,
+            )
+
+        detalle.save()
+
+    # ==========================================
+    # DESCRIPCIÓN DEL MOVIMIENTO
+    # ==========================================
+
+    if len(detalles_validados) == 1:
+
+        item = detalles_validados[0]
+        objeto = item["objeto"]
+
+        movimiento.concepto = (
+            f"{objeto.nomenclador.codigo} - "
+            f"{objeto.nomenclador.descripcion}"
+        )
+
+        if item["origen"] == "PARTICULAR":
+            movimiento.concepto_facturacion = objeto
+        else:
+            movimiento.concepto_facturacion = None
 
     else:
 
-        form = CobroConsultaForm(
-            centro_medico=centro_medico
+        movimiento.concepto_facturacion = None
+        movimiento.concepto = (
+            f"{len(detalles_validados)} prestaciones"
         )
 
-    return render(
-        request,
-        'caja/registrar_cobro.html',
-        {
-            'form': form,
-            'caja': caja,
-            'centro_medico': centro_medico,
-            'medios_pago': medios_pago,
-        }
+    movimiento.save(
+        update_fields=[
+            "concepto",
+            "concepto_facturacion",
+        ]
     )
+
+    # ==========================================
+    # REGISTRAR MEDIOS DE PAGO
+    # ==========================================
+
+    for pago in pagos_validados:
+
+        DetalleMedioPago.objects.create(
+            movimiento=movimiento,
+            medio_pago=pago["medio"],
+            importe=pago["importe"],
+        )
+
+    # ==========================================
+    # MENSAJE FINAL
+    # ==========================================
+
+    detalles_mensaje = [
+        f"Paciente: {movimiento.paciente}",
+        f"Prestaciones: {len(detalles_validados)}",
+        f"Valor prestaciones: ${movimiento.importe}",
+        (
+            "Cobrado al paciente: "
+            f"${total_a_cobrar_paciente:.2f}"
+        ),
+    ]
+
+    if retencion > cero:
+        detalles_mensaje.extend([
+            f"Retención: ${retencion:.2f}",
+            f"Motivo: {motivo_retencion}",
+            f"Neto distribuible: ${movimiento.importe_neto:.2f}",
+            f"Honorarios médicos: ${movimiento.importe_medico:.2f}",
+        ])
+
+    mostrar_exito(
+        request,
+        titulo="Cobro registrado",
+        mensaje="La prestación fue registrada correctamente.",
+        icono="bi-cash-coin",
+        detalles=detalles_mensaje,
+    )
+
+    return redirect("caja_home")
+
 
 
 @login_required
@@ -2502,36 +2347,35 @@ def cajas_cerradas(request):
 
 from django.http import JsonResponse
 
+
 @login_required
 def ajax_prestaciones(request):
 
     tipo = request.GET.get("tipo")
     turno_id = request.GET.get("turno_id")
+    origen = request.GET.get("origen")
 
     if not tipo:
         return JsonResponse([], safe=False)
-
-    # ==========================================
-    # OBTENER TURNO Y COBERTURA
-    # ==========================================
 
     if not turno_id:
         return JsonResponse({
             "error": "Debe seleccionar un turno."
         }, status=400)
 
-    try:
+    if origen not in ("PARTICULAR", "OBRA_SOCIAL"):
+        return JsonResponse({
+            "error": "Debe seleccionar una modalidad de cobro válida."
+        }, status=400)
 
+    try:
         turno = Turnos.objects.select_related(
             "paciente",
             "paciente__obrasocial",
             "paciente__plan_obra_social",
-        ).get(
-            pk=turno_id
-        )
+        ).get(pk=turno_id)
 
     except Turnos.DoesNotExist:
-
         return JsonResponse({
             "error": "El turno seleccionado no existe."
         }, status=404)
@@ -2546,29 +2390,27 @@ def ajax_prestaciones(request):
     # PARTICULAR
     # ==========================================
 
-    if obra_social.es_particular:
+    if origen == "PARTICULAR":
 
-        prestaciones = ConceptoFacturacion.objects.filter(
-            activo=True,
-            tipo_concepto=tipo
-        ).select_related(
-            "nomenclador"
-        ).order_by(
-            "nomenclador__descripcion"
+        prestaciones = (
+            ConceptoFacturacion.objects
+            .filter(
+                activo=True,
+                tipo_concepto=tipo,
+                nomenclador__isnull=False,
+            )
+            .select_related("nomenclador")
+            .order_by("nomenclador__descripcion")
         )
 
         for p in prestaciones:
-
-            if not p.nomenclador:
-                continue
-
             data.append({
                 "id": p.id,
                 "origen": "PARTICULAR",
                 "nombre": (
                     f"{p.nomenclador.codigo} - "
                     f"{p.nomenclador.descripcion}"
-                )
+                ),
             })
 
         return JsonResponse(data, safe=False)
@@ -2577,20 +2419,20 @@ def ajax_prestaciones(request):
     # OBRA SOCIAL
     # ==========================================
 
+    if obra_social is None or obra_social.es_particular:
+        return JsonResponse({
+            "error": "El paciente no tiene una obra social asignada."
+        }, status=400)
+
     filtros = {
         "obra_social": obra_social,
         "estado": "ACTIVA",
         "tipo_concepto": tipo,
     }
 
-    # ==========================================
-    # OBRA SOCIAL CON PLANES
-    # ==========================================
-
     if obra_social.usa_planes:
 
         if not plan:
-
             return JsonResponse({
                 "error": (
                     f"El paciente {paciente} no tiene "
@@ -2599,7 +2441,6 @@ def ajax_prestaciones(request):
             }, status=400)
 
         if plan.obra_social_id != obra_social.id:
-
             return JsonResponse({
                 "error": (
                     "El plan asignado al paciente no pertenece "
@@ -2609,23 +2450,20 @@ def ajax_prestaciones(request):
 
         filtros["plan"] = plan
 
-    # ==========================================
-    # OBRA SOCIAL SIN PLANES
-    # ==========================================
-
     else:
-
         filtros["plan__isnull"] = True
 
-    prestaciones = PrestacionPlan.objects.filter(
-        **filtros
-    ).select_related(
-        "nomenclador"
-    ).order_by(
-        "nomenclador__descripcion"
+    prestaciones = (
+        PrestacionPlan.objects
+        .filter(**filtros)
+        .select_related("nomenclador")
+        .order_by("nomenclador__descripcion")
     )
 
     for p in prestaciones:
+
+        if not p.nomenclador:
+            continue
 
         data.append({
             "id": p.id,
@@ -2633,77 +2471,41 @@ def ajax_prestaciones(request):
             "nombre": (
                 f"{p.nomenclador.codigo} - "
                 f"{p.nomenclador.descripcion}"
-            )
+            ),
         })
 
     return JsonResponse(data, safe=False)
 
+
 @login_required
 def ajax_importe_prestacion(request):
 
-    prestacion_id = request.GET.get(
-        "prestacion_id"
-    )
+    prestacion_id = request.GET.get("prestacion_id")
+    origen = request.GET.get("origen")
+    turno_id = request.GET.get("turno_id")
 
-    origen = request.GET.get(
-        "origen"
-    )
-
-    turno_id = request.GET.get(
-        "turno_id"
-    )
-
-    # ==========================================
-    # VALIDAR DATOS
-    # ==========================================
-
-    if (
-        not prestacion_id or
-        not origen or
-        not turno_id
-    ):
-
+    if not prestacion_id or not origen or not turno_id:
         return JsonResponse({
-            "error": (
-                "Faltan datos para obtener "
-                "el importe."
-            ),
-            "importe": 0
+            "error": "Faltan datos para obtener el importe.",
+            "importe": 0,
         }, status=400)
 
-
-    # ==========================================
-    # OBTENER TURNO
-    # ==========================================
-
     try:
-
-        turno = (
-            Turnos.objects
-            .select_related(
-                "paciente",
-                "paciente__obrasocial",
-                "paciente__plan_obra_social",
-            )
-            .get(
-                pk=turno_id
-            )
-        )
+        turno = Turnos.objects.select_related(
+            "paciente",
+            "paciente__obrasocial",
+            "paciente__plan_obra_social",
+        ).get(pk=turno_id)
 
     except Turnos.DoesNotExist:
-
         return JsonResponse({
             "error": "El turno no existe.",
-            "importe": 0
+            "importe": 0,
         }, status=404)
 
-
     paciente = turno.paciente
-
     obra_social = paciente.obrasocial
-
     plan = paciente.plan_obra_social
-
 
     # ==========================================
     # PARTICULAR
@@ -2711,84 +2513,33 @@ def ajax_importe_prestacion(request):
 
     if origen == "PARTICULAR":
 
-        if not obra_social.es_particular:
-
-            return JsonResponse({
-                "error": (
-                    "El paciente no posee "
-                    "cobertura Particular."
-                ),
-                "importe": 0
-            }, status=400)
-
-
         try:
-
             concepto = (
                 ConceptoFacturacion.objects
-                .select_related(
-                    "nomenclador"
-                )
+                .select_related("nomenclador")
                 .get(
                     pk=prestacion_id,
-                    activo=True
+                    activo=True,
+                    nomenclador__isnull=False,
                 )
             )
 
         except ConceptoFacturacion.DoesNotExist:
-
             return JsonResponse({
-                "error": (
-                    "La prestaci├│n particular "
-                    "no existe."
-                ),
-                "importe": 0
+                "error": "La prestación particular no existe.",
+                "importe": 0,
             }, status=404)
 
-
         return JsonResponse({
-
-            # ======================================
-            # VALOR PARTICULAR
-            # ======================================
-
-            "importe": float(
-                concepto.importe_particular
-            ),
-
-
-            # ======================================
-            # PARTICULAR NO TIENE COSEGURO
-            # ======================================
-
+            "importe": float(concepto.importe_particular),
             "tiene_coseguro": False,
-
             "importe_coseguro": 0,
-
-
-            # ======================================
-            # PARTICULAR NO TIENE COPAGO
-            # ======================================
-
             "tiene_copago": False,
-
             "importe_copago": 0,
-
-
-            # ======================================
-            # DATOS PRESTACI├ôN
-            # ======================================
-
-            "codigo":
-                concepto.nomenclador.codigo,
-
-            "descripcion":
-                concepto.nomenclador.descripcion,
-
-            "origen":
-                "PARTICULAR"
+            "codigo": concepto.nomenclador.codigo,
+            "descripcion": concepto.nomenclador.descripcion,
+            "origen": "PARTICULAR",
         })
-
 
     # ==========================================
     # OBRA SOCIAL
@@ -2796,192 +2547,86 @@ def ajax_importe_prestacion(request):
 
     if origen == "OBRA_SOCIAL":
 
+        if obra_social is None or obra_social.es_particular:
+            return JsonResponse({
+                "error": "El paciente no tiene obra social.",
+                "importe": 0,
+            }, status=400)
+
         filtros = {
-
-            "pk":
-                prestacion_id,
-
-            "obra_social":
-                obra_social,
-
-            "estado":
-                "ACTIVA",
+            "pk": prestacion_id,
+            "obra_social": obra_social,
+            "estado": "ACTIVA",
         }
-
-
-        # ======================================
-        # OBRA SOCIAL CON PLAN
-        # ======================================
 
         if obra_social.usa_planes:
 
             if not plan:
-
                 return JsonResponse({
-                    "error": (
-                        "El paciente no tiene "
-                        "un plan asignado."
-                    ),
-                    "importe": 0
+                    "error": "El paciente no tiene un plan asignado.",
+                    "importe": 0,
                 }, status=400)
 
-
-            if (
-                plan.obra_social_id !=
-                obra_social.id
-            ):
-
+            if plan.obra_social_id != obra_social.id:
                 return JsonResponse({
                     "error": (
-                        "El plan del paciente "
-                        "no pertenece a su "
-                        "obra social."
+                        "El plan del paciente no pertenece "
+                        "a su obra social."
                     ),
-                    "importe": 0
+                    "importe": 0,
                 }, status=400)
-
 
             filtros["plan"] = plan
 
-
-        # ======================================
-        # OBRA SOCIAL SIN PLAN
-        # ======================================
-
         else:
-
-            filtros[
-                "plan__isnull"
-            ] = True
-
-
-        # ======================================
-        # OBTENER PRESTACI├ôN
-        # ======================================
+            filtros["plan__isnull"] = True
 
         try:
-
             prestacion = (
                 PrestacionPlan.objects
-                .select_related(
-                    "nomenclador"
-                )
-                .get(
-                    **filtros
-                )
+                .select_related("nomenclador")
+                .get(**filtros)
             )
 
         except PrestacionPlan.DoesNotExist:
-
             return JsonResponse({
                 "error": (
-                    "La prestaci├│n no pertenece "
+                    "La prestación no pertenece "
                     "al convenio del paciente."
                 ),
-                "importe": 0
+                "importe": 0,
             }, status=404)
 
+        importe_coseguro = (
+            prestacion.importe_coseguro or 0
+            if prestacion.tiene_coseguro
+            else 0
+        )
 
-        # ======================================
-        # COSEGURO
-        # ======================================
-
-        importe_coseguro = 0
-
-
-        if prestacion.tiene_coseguro:
-
-            importe_coseguro = (
-                prestacion.importe_coseguro
-                or 0
-            )
-
-
-        # ======================================
-        # COPAGO
-        # ======================================
-
-        importe_copago = 0
-
-
-        if prestacion.tiene_copago:
-
-            importe_copago = (
-                prestacion.importe_copago
-                or 0
-            )
-
-
-        # ======================================
-        # RESPUESTA
-        # ======================================
+        importe_copago = (
+            prestacion.importe_copago or 0
+            if prestacion.tiene_copago
+            else 0
+        )
 
         return JsonResponse({
-
-            # ==================================
-            # VALOR CONVENIO
-            # ==================================
-            #
-            # Este valor es el valor de la
-            # prestaci├│n.
-            #
-            # El copago NO modifica este valor.
-            # ==================================
-
-            "importe": float(
-                prestacion.valor
-            ),
-
-
-            # ==================================
-            # COSEGURO
-            # ==================================
-
-            "tiene_coseguro":
-                prestacion.tiene_coseguro,
-
-            "importe_coseguro": float(
-                importe_coseguro
-            ),
-
-
-            # ==================================
-            # COPAGO
-            # ==================================
-
-            "tiene_copago":
-                prestacion.tiene_copago,
-
-            "importe_copago": float(
-                importe_copago
-            ),
-
-
-            # ==================================
-            # DATOS PRESTACI├ôN
-            # ==================================
-
-            "codigo":
-                prestacion.nomenclador.codigo,
-
-            "descripcion":
-                prestacion.nomenclador.descripcion,
-
-            "origen":
-                "OBRA_SOCIAL"
+            "importe": float(prestacion.valor),
+            "tiene_coseguro": prestacion.tiene_coseguro,
+            "importe_coseguro": float(importe_coseguro),
+            "tiene_copago": prestacion.tiene_copago,
+            "importe_copago": float(importe_copago),
+            "codigo": prestacion.nomenclador.codigo,
+            "descripcion": prestacion.nomenclador.descripcion,
+            "origen": "OBRA_SOCIAL",
         })
 
-
-    # ==========================================
-    # ORIGEN INV├üLIDO
-    # ==========================================
-
     return JsonResponse({
-        "error": (
-            "Origen de prestaci├│n inv├ílido."
-        ),
-        "importe": 0
+        "error": "Origen de prestación inválido.",
+        "importe": 0,
     }, status=400)
+
+
+
 @login_required
 def ajax_cobertura_turno(request):
 
@@ -2990,123 +2635,96 @@ def ajax_cobertura_turno(request):
     if not turno_id:
         return JsonResponse({
             "ok": False,
-            "error": "No se recibi├│ el turno."
-        })
+            "error": "No se recibió el turno."
+        }, status=400)
 
     try:
         turno = Turnos.objects.select_related(
             "paciente",
             "paciente__obrasocial",
             "paciente__plan_obra_social",
-        ).get(
-            pk=turno_id
-        )
+        ).get(pk=turno_id)
 
     except Turnos.DoesNotExist:
         return JsonResponse({
             "ok": False,
             "error": "El turno no existe."
-        })
+        }, status=404)
 
     paciente = turno.paciente
     obra_social = paciente.obrasocial
     plan = paciente.plan_obra_social
 
-    # ==========================================
-    # PARTICULAR
-    # ==========================================
+    # Sin cobertura o con cobertura Particular:
+    # se habilita directamente el nomenclador particular.
+    es_particular = (
+        obra_social is None
+        or obra_social.es_particular
+    )
 
-    if obra_social.es_particular:
-
+    if es_particular:
         return JsonResponse({
             "ok": True,
             "tipo": "PARTICULAR",
-
+            "permite_particular": True,
             "paciente": {
                 "id": paciente.id,
                 "nombre": str(paciente),
             },
-
             "obra_social": {
-                "id": obra_social.id,
-                "nombre": obra_social.nombre,
+                "id": obra_social.id if obra_social else None,
+                "nombre": "Particular",
             },
-
             "plan": None,
         })
 
-    # ==========================================
-    # OBRA SOCIAL QUE UTILIZA PLANES
-    # ==========================================
+    # Paciente con obra social:
+    # permite elegir entre convenio y Particular.
+    # La ausencia de plan no impide el cobro particular.
+    plan_data = None
+    advertencia = None
 
     if obra_social.usa_planes:
 
         if not plan:
+            advertencia = (
+                f"El paciente pertenece a {obra_social.nombre}, "
+                "pero no tiene un plan asignado. "
+                "Puede cobrar Particular."
+            )
 
-            return JsonResponse({
-                "ok": False,
-                "error": (
-                    f"El paciente {paciente} pertenece a "
-                    f"{obra_social.nombre}, pero no tiene un plan asignado."
-                )
-            })
+        elif plan.obra_social_id != obra_social.id:
+            advertencia = (
+                "El plan asignado no pertenece a la obra social. "
+                "Puede cobrar Particular."
+            )
 
-        # Seguridad:
-        # el plan debe pertenecer a la obra social del paciente.
-
-        if plan.obra_social_id != obra_social.id:
-
-            return JsonResponse({
-                "ok": False,
-                "error": (
-                    "El plan asignado al paciente no pertenece "
-                    "a su obra social."
-                )
-            })
-
-        return JsonResponse({
-            "ok": True,
-            "tipo": "OBRA_SOCIAL",
-
-            "paciente": {
-                "id": paciente.id,
-                "nombre": str(paciente),
-            },
-
-            "obra_social": {
-                "id": obra_social.id,
-                "nombre": obra_social.nombre,
-            },
-
-            "plan": {
+        else:
+            plan_data = {
                 "id": plan.id,
                 "codigo": plan.codigo,
                 "nombre": plan.nombre,
-            },
-        })
-
-    # ==========================================
-    # OBRA SOCIAL SIN PLANES
-    # ==========================================
+            }
 
     return JsonResponse({
         "ok": True,
         "tipo": "OBRA_SOCIAL",
-
+        "permite_particular": True,
+        "puede_cobrar_obra_social": (
+            not obra_social.usa_planes
+            or plan_data is not None
+        ),
+        "advertencia": advertencia,
         "paciente": {
             "id": paciente.id,
             "nombre": str(paciente),
         },
-
         "obra_social": {
             "id": obra_social.id,
             "nombre": obra_social.nombre,
         },
-
-        "plan": None,
+        "plan": plan_data,
     })
-
-
 
 @login_required
 def pdf_cierre_caja(request, caja_id):

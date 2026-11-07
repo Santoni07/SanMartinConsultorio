@@ -1,65 +1,105 @@
-// ======================================================
-// VALIDACIONES
-// ======================================================
 
-function validarFormulario(){
+ // ======================================================
+ // VALIDACIONES - CONSULTORIO MÉDICO SAN MARTÍN
+ // ======================================================
 
-    const mensajes =
-        document.getElementById("mensajes");
+function validarFormulario() {
 
-    if(mensajes){
+    const mensajes = document.getElementById("mensajes");
 
+    if (mensajes) {
         mensajes.innerHTML = "";
-
     }
 
-    // =====================================
-    // PRESTACIONES
-    // =====================================
+    // ==========================================
+    // VALIDAR TURNO
+    // ==========================================
 
-    if(prestaciones.length === 0){
+    const turno = document.getElementById("id_turno");
+
+    if (!turno || !turno.value) {
+
+        mostrarError(
+            "Debe seleccionar un turno."
+        );
+
+        return false;
+    }
+
+    // ==========================================
+    // VALIDAR PRESTACIONES
+    // ==========================================
+
+    if (
+        typeof prestaciones === "undefined" ||
+        !Array.isArray(prestaciones) ||
+        prestaciones.length === 0
+    ) {
 
         mostrarError(
             "Debe agregar al menos una prestación."
         );
 
         return false;
-
     }
 
-    // =====================================
-    // MEDIOS DE PAGO
-    // =====================================
+    // ==========================================
+    // VALIDAR ORIGEN DE PRESTACIONES
+    // ==========================================
 
-    const totalPrestaciones = obtenerTotalPrestaciones();
+    for (const prestacion of prestaciones) {
+
+        if (
+            prestacion.origen !== "PARTICULAR" &&
+            prestacion.origen !== "OBRA_SOCIAL"
+        ) {
+
+            mostrarError(
+                "Una de las prestaciones tiene una modalidad de cobro inválida."
+            );
+
+            return false;
+        }
+    }
+
+    // ==========================================
+    // OBTENER TOTALES
+    // ==========================================
+
+    const totalPrestaciones = Number(
+        obtenerTotalPrestaciones()
+    );
+
+    const totalMedios = Number(
+        obtenerTotalMediosPago()
+    );
+
+    const saldoPendiente = Number(
+        obtenerSaldoPendiente()
+    );
+
+    // ==========================================
+    // VALIDAR IMPORTES
+    // ==========================================
 
     if (
-        totalPrestaciones > 0 &&
-        obtenerSaldoPendiente() !== 0
+        !Number.isFinite(totalPrestaciones) ||
+        !Number.isFinite(totalMedios) ||
+        !Number.isFinite(saldoPendiente)
     ) {
 
         mostrarError(
-            "Debe completar los medios de pago."
+            "Los importes del cobro no son válidos."
         );
 
         return false;
-
     }
 
-    // =====================================
-    // CONTROL DE IMPORTES
-    // =====================================
+    // ==========================================
+    // VALIDAR SALDO PENDIENTE
+    // ==========================================
 
-    const totalPrestaciones =
-        obtenerTotalPrestaciones();
-
-    const totalMedios =
-        obtenerTotalMediosPago();
-
-    const saldoPendiente =
-        obtenerSaldoPendiente();
-
-    if(saldoPendiente > 0.01){
+    if (saldoPendiente > 0.01) {
 
         mostrarError(
 
@@ -77,14 +117,16 @@ function validarFormulario(){
 
             "<strong>Faltan cobrar:</strong> $" +
             saldoPendiente.toFixed(2)
-
         );
 
         return false;
-
     }
 
-    if(saldoPendiente < -0.01){
+    // ==========================================
+    // VALIDAR EXCEDENTE
+    // ==========================================
+
+    if (saldoPendiente < -0.01) {
 
         mostrarError(
 
@@ -102,13 +144,14 @@ function validarFormulario(){
 
             "<strong>Existe un excedente de:</strong> $" +
             Math.abs(saldoPendiente).toFixed(2)
-
         );
 
         return false;
-
     }
 
-    return true;
+    // ==========================================
+    // VALIDACIÓN CORRECTA
+    // ==========================================
 
+    return true;
 }

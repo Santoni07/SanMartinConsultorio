@@ -351,6 +351,7 @@ class TurnoChoiceField(forms.ModelChoiceField):
         )
 
 
+
 class CobroConsultaForm(forms.ModelForm):
 
     turno = TurnoChoiceField(
@@ -417,7 +418,19 @@ class CobroConsultaForm(forms.ModelForm):
 
         super().__init__(*args, **kwargs)
 
-        # Prestaciones.
+        # ==========================================
+        # CAMPOS OPCIONALES
+        # ==========================================
+
+        self.fields['observacion'].required = False
+        self.fields['concepto_facturacion'].required = False
+        self.fields['retencion_monto'].required = False
+        self.fields['retencion_motivo'].required = False
+
+        # ==========================================
+        # PRESTACIONES
+        # ==========================================
+
         self.fields['concepto_facturacion'].queryset = (
             ConceptoFacturacion.objects.filter(
                 activo=True
@@ -432,7 +445,10 @@ class CobroConsultaForm(forms.ModelForm):
 
         self.fields['importe_particular'].initial = 0
 
-        # Turnos.
+        # ==========================================
+        # TURNOS
+        # ==========================================
+
         if centro_medico:
 
             turnos_cobrados = MovimientoCaja.objects.filter(
@@ -465,6 +481,8 @@ class CobroConsultaForm(forms.ModelForm):
                     'es_sobreturno'
                 )
             )
+
+
 
 
 class AnularMovimientoCajaForm(forms.Form):

@@ -1,42 +1,33 @@
-// ======================================================
-// CONSTANCIA DE PRESTACIÓN - OBRA SOCIAL
-// ======================================================
 
-function inicializarConstanciaPrestacion(){
+ // ======================================================
+ // CONSTANCIA DE PRESTACIÓN - OBRA SOCIAL
+ // CONSULTORIO MÉDICO SAN MARTÍN
+ // ======================================================
 
-    const boton =
-        document.getElementById(
-            "btn_imprimir_constancia"
-        );
+function inicializarConstanciaPrestacion() {
 
-    const formulario =
-        document.getElementById(
-            "form_registrar_cobro"
-        );
+    const boton = document.getElementById(
+        "btn_imprimir_constancia"
+    );
 
-    const turno =
-        document.getElementById(
-            "id_turno"
-        );
+    const formulario = document.getElementById(
+        "form_registrar_cobro"
+    );
 
-    const tipoCobertura =
-        document.getElementById(
-            "tipo_cobertura"
-        );
+    const turno = document.getElementById(
+        "id_turno"
+    );
 
-    const detallesJson =
-        document.getElementById(
-            "detalles_json"
-        );
+    const detallesJson = document.getElementById(
+        "detalles_json"
+    );
 
-
-    if(
+    if (
         !boton ||
         !formulario ||
         !turno ||
-        !tipoCobertura ||
         !detallesJson
-    ){
+    ) {
 
         console.error(
             "No se pudieron inicializar los controles de la constancia."
@@ -45,85 +36,99 @@ function inicializarConstanciaPrestacion(){
         return;
     }
 
+    // ==================================================
+    // OBTENER PRESTACIONES DE OBRA SOCIAL
+    // ==================================================
+
+    function obtenerPrestacionesObraSocial() {
+
+        if (
+            typeof prestaciones === "undefined" ||
+            !Array.isArray(prestaciones)
+        ) {
+            return [];
+        }
+
+        return prestaciones.filter(function(item) {
+
+            return item.origen === "OBRA_SOCIAL";
+
+        });
+    }
 
     // ==================================================
-    // ACTUALIZAR BOTÓN
+    // ACTUALIZAR BOTÓN DE CONSTANCIA
     // ==================================================
 
-    window.actualizarBotonConstancia = function(){
+    window.actualizarBotonConstancia = function() {
 
-        const hayTurno =
-            turno.value !== "";
+        const hayTurno = turno.value !== "";
 
-        const hayPrestaciones =
-            typeof prestaciones !== "undefined" &&
-            Array.isArray(prestaciones) &&
-            prestaciones.length > 0;
+        const prestacionesObraSocial =
+            obtenerPrestacionesObraSocial();
 
-        const esObraSocial =
-            tipoCobertura.value === "OBRA_SOCIAL";
-
-
-        console.log(
-            "CONSTANCIA:",
-            {
-                turno: turno.value,
-                cobertura: tipoCobertura.value,
-                prestaciones:
-                    typeof prestaciones !== "undefined"
-                        ? prestaciones.length
-                        : "NO DEFINIDO",
-                hayTurno: hayTurno,
-                hayPrestaciones: hayPrestaciones,
-                esObraSocial: esObraSocial
-            }
-        );
-
+        const hayPrestacionesObraSocial =
+            prestacionesObraSocial.length > 0;
 
         boton.disabled = !(
             hayTurno &&
-            hayPrestaciones &&
-            esObraSocial
+            hayPrestacionesObraSocial
         );
 
     };
 
-
     // ==================================================
-    // IMPRIMIR
+    // IMPRIMIR CONSTANCIA
     // ==================================================
 
-    boton.addEventListener(
-        "click",
-        function(){
+    boton.addEventListener("click", function(event) {
 
-            if(boton.disabled){
-                return;
+        event.preventDefault();
+
+        if (boton.disabled) {
+            return;
+        }
+
+        const prestacionesObraSocial =
+            obtenerPrestacionesObraSocial();
+
+        if (
+            !turno.value ||
+            prestacionesObraSocial.length === 0
+        ) {
+
+            if (typeof mostrarError === "function") {
+                mostrarError(
+                    "Debe agregar al menos una prestación " +
+                    "de obra social para imprimir la constancia."
+                );
             }
 
+            window.actualizarBotonConstancia();
+            return;
+        }
 
-            // ==========================================
-            // ACTUALIZAR PRESTACIONES
-            // ==========================================
+        // ==========================================
+        // GUARDAR DETALLES ORIGINALES
+        // ==========================================
 
-            detallesJson.value =
-                JSON.stringify(prestaciones);
+        const detallesOriginales = detallesJson.value;
 
+        const actionOriginal =
+            formulario.getAttribute("action");
 
-            // ==========================================
-            // GUARDAR CONFIGURACIÓN ORIGINAL
-            // ==========================================
+        const targetOriginal =
+            formulario.getAttribute("target");
 
-            const actionOriginal =
-                formulario.getAttribute("action");
+        // ==========================================
+        // ENVIAR SOLAMENTE PRESTACIONES DE OS
+        // ==========================================
 
-            const targetOriginal =
-                formulario.getAttribute("target");
+        try {
 
-
-            // ==========================================
-            // ENVIAR A CONSTANCIA
-            // ==========================================
+            detallesJson.value = JSON.stringify(
+                prestacionesObraSocial
+            );
 
             formulario.setAttribute(
                 "action",
@@ -137,70 +142,61 @@ function inicializarConstanciaPrestacion(){
 
             formulario.submit();
 
+        } finally {
 
-            // ==========================================
+            // ======================================
+            // RESTAURAR DETALLES DEL COBRO
+            // ======================================
+
+            detallesJson.value = detallesOriginales;
+
+            // ======================================
             // RESTAURAR ACTION
-            // ==========================================
+            // ======================================
 
-            if(actionOriginal){
+            if (actionOriginal !== null) {
 
                 formulario.setAttribute(
                     "action",
                     actionOriginal
                 );
 
-            }
-            else{
+            } else {
 
-                formulario.removeAttribute(
-                    "action"
-                );
-
+                formulario.removeAttribute("action");
             }
 
-
-            // ==========================================
+            // ======================================
             // RESTAURAR TARGET
-            // ==========================================
+            // ======================================
 
-            if(targetOriginal){
+            if (targetOriginal !== null) {
 
                 formulario.setAttribute(
                     "target",
                     targetOriginal
                 );
 
+            } else {
+
+                formulario.removeAttribute("target");
             }
-            else{
-
-                formulario.removeAttribute(
-                    "target"
-                );
-
-            }
-
         }
-    );
-
+    });
 
     // ==================================================
     // CAMBIO DE TURNO
     // ==================================================
 
-    turno.addEventListener(
-        "change",
-        function(){
+    turno.addEventListener("change", function() {
 
-            window.actualizarBotonConstancia();
+        window.actualizarBotonConstancia();
 
-        }
-    );
-
+    });
 
     // ==================================================
     // ESTADO INICIAL
     // ==================================================
 
     window.actualizarBotonConstancia();
-
 }

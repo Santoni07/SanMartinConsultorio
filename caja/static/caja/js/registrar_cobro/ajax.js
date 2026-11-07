@@ -1,133 +1,177 @@
+
+ // ======================================================
+ // CENTRO MÉDICO SAN MARTÍN
+ // AJAX - PRESTACIONES E IMPORTES
+ // ======================================================
+
+
 // ======================================================
 // AJAX PRESTACIONES
 // ======================================================
 
-function inicializarPrestacionesAjax(){
+function inicializarPrestacionesAjax() {
 
-    const tipo =
-        document.getElementById("tipo_concepto");
+    const tipo = document.getElementById("tipo_concepto");
 
-    const prestacion =
-        document.getElementById("id_concepto_facturacion");
+    const prestacion = document.getElementById(
+        "id_concepto_facturacion"
+    );
 
-    const turno =
-        document.getElementById("id_turno");
+    const turno = document.getElementById("id_turno");
 
-    const importe =
-        document.getElementById("id_importe_particular");
+    const importe = document.getElementById(
+        "id_importe_particular"
+    );
 
+    const tipoCobertura = document.getElementById(
+        "tipo_cobertura"
+    );
 
-    if(
+    const btnAgregar = document.getElementById(
+        "btn_agregar_prestacion"
+    );
+
+    if (
         !tipo ||
         !prestacion ||
         !turno ||
-        !importe
-    ){
+        !importe ||
+        !tipoCobertura
+    ) {
+        console.error(
+            "Faltan elementos para inicializar AJAX prestaciones."
+        );
         return;
     }
 
+    let solicitudActual = 0;
 
-    tipo.addEventListener("change", function(){
+    // ==================================================
+    // LIMPIAR PRESTACIONES
+    // ==================================================
 
-        // ==========================================
-        // LIMPIAR PRESTACIÓN E IMPORTE
-        // ==========================================
+    function limpiarPrestaciones() {
 
         prestacion.innerHTML =
             '<option value="">---------</option>';
 
         importe.value = "";
 
-        if(!this.value){
+        if (btnAgregar) {
+            btnAgregar.disabled = true;
+        }
+    }
+
+    // ==================================================
+    // CARGAR NOMENCLADOR
+    // ==================================================
+
+    async function cargarPrestaciones() {
+
+        const numeroSolicitud = ++solicitudActual;
+
+        limpiarPrestaciones();
+
+        const tipoSeleccionado = tipo.value;
+        const turnoSeleccionado = turno.value;
+        const origen = tipoCobertura.value;
+
+        if (!tipoSeleccionado) {
             return;
         }
 
-
-        // ==========================================
-        // VALIDAR TURNO
-        // ==========================================
-
-        if(!turno.value){
+        if (!turnoSeleccionado) {
 
             mostrarError(
                 "Debe seleccionar un turno antes de elegir el tipo de concepto."
             );
 
             tipo.value = "";
+            return;
+        }
+
+        if (
+            origen !== "PARTICULAR" &&
+            origen !== "OBRA_SOCIAL"
+        ) {
+
+            mostrarError(
+                "Debe seleccionar una modalidad de cobro."
+            );
 
             return;
         }
 
-
-        // ==========================================
-        // CONSULTAR PRESTACIONES
-        // ==========================================
+        // ==============================================
+        // CONSULTAR NOMENCLADOR
+        // ==============================================
 
         const url =
             "/caja/ajax/prestaciones/?" +
             "tipo=" +
-            encodeURIComponent(this.value) +
+            encodeURIComponent(tipoSeleccionado) +
             "&turno_id=" +
-            encodeURIComponent(turno.value);
+            encodeURIComponent(turnoSeleccionado) +
+            "&origen=" +
+            encodeURIComponent(origen);
 
+        try {
 
-        fetch(url)
-
-        .then(async response => {
+            const response = await fetch(url);
 
             const data = await response.json();
 
-            if(!response.ok){
-
+            if (!response.ok) {
                 throw new Error(
                     data.error ||
                     "No se pudieron obtener las prestaciones."
                 );
-
             }
 
-            return data;
+            // Ignorar respuestas anteriores.
+            if (
+                numeroSolicitud !== solicitudActual ||
+                turno.value !== turnoSeleccionado ||
+                tipo.value !== tipoSeleccionado ||
+                tipoCobertura.value !== origen
+            ) {
+                return;
+            }
 
-        })
+            if (!Array.isArray(data)) {
+                throw new Error(
+                    "El servidor devolvió un nomenclador inválido."
+                );
+            }
 
-        .then(data => {
-
-            if(data.length === 0){
+            if (data.length === 0) {
 
                 mostrarAdvertencia(
-                    "No existen prestaciones disponibles para esta cobertura y tipo de concepto."
+                    "No existen prestaciones disponibles para " +
+                    "la modalidad y tipo de concepto seleccionados."
                 );
 
                 return;
             }
 
+            data.forEach(function(item) {
 
-            data.forEach(function(item){
-
-                const option =
-                    document.createElement("option");
+                const option = document.createElement("option");
 
                 option.value = item.id;
-
                 option.textContent = item.nombre;
 
-                // ==========================================
-                // ORIGEN
-                // ==========================================
-                //
-                // PARTICULAR u OBRA_SOCIAL
-                // ==========================================
-
-                option.dataset.origen =
-                    item.origen;
+                // PARTICULAR / OBRA_SOCIAL
+                option.dataset.origen = item.origen;
 
                 prestacion.appendChild(option);
-
             });
 
-        })
+        } catch (error) {
 
-        .catch(error => {
+            if (numeroSolicitud !== solicitudActual) {
+                return;
+            }
 
             console.error(
                 "Error cargando prestaciones:",
@@ -135,11 +179,62 @@ function inicializarPrestacionesAjax(){
             );
 
             mostrarError(error.message);
+        }
+    }
 
-        });
+    // ==================================================
+    // CAMBIO DE TIPO DE CONCEPTO
+    // ==================================================
 
+    tipo.addEventListener("change", cargarPrestaciones);
+
+    // ==================================================
+    // CAMBIO DE MODALIDAD DE COBRO
+    // ==================================================
+
+    const radioObraSocial = document.getElementById(
+        "modalidad_obra_social"
+    );
+
+    const radioParticular = document.getElementById(
+        "modalidad_particular"
+    );
+
+    if (radioObraSocial) {
+
+        radioObraSocial.addEventListener(
+            "change",
+            function() {
+
+                if (this.checked) {
+                    cargarPrestaciones();
+                }
+            }
+        );
+    }
+
+    if (radioParticular) {
+
+        radioParticular.addEventListener(
+            "change",
+            function() {
+
+                if (this.checked) {
+                    cargarPrestaciones();
+                }
+            }
+        );
+    }
+
+    // ==================================================
+    // CAMBIO DE TURNO
+    // ==================================================
+
+    turno.addEventListener("change", function() {
+
+        ++solicitudActual;
+        limpiarPrestaciones();
     });
-
 }
 
 
@@ -147,216 +242,199 @@ function inicializarPrestacionesAjax(){
 // AJAX IMPORTE PRESTACIÓN
 // ======================================================
 
-function inicializarImporteAjax(){
+function inicializarImporteAjax() {
 
-    const prestacion =
-        document.getElementById(
-            "id_concepto_facturacion"
-        );
+    const prestacion = document.getElementById(
+        "id_concepto_facturacion"
+    );
 
-    const importe =
-        document.getElementById(
-            "id_importe_particular"
-        );
+    const importe = document.getElementById(
+        "id_importe_particular"
+    );
 
-    const turno =
-        document.getElementById(
-            "id_turno"
-        );
+    const turno = document.getElementById("id_turno");
 
+    const btnAgregar = document.getElementById(
+        "btn_agregar_prestacion"
+    );
 
-    if(
+    if (
         !prestacion ||
         !importe ||
         !turno
-    ){
+    ) {
         return;
     }
 
+    let solicitudActual = 0;
 
-    prestacion.addEventListener(
-        "change",
-        function(){
+    // ==================================================
+    // CAMBIO DE PRESTACIÓN
+    // ==================================================
+
+    prestacion.addEventListener("change", async function() {
+
+        const numeroSolicitud = ++solicitudActual;
+
+        importe.value = "";
+
+        if (btnAgregar) {
+            btnAgregar.disabled = true;
+        }
+
+        const prestacionId = this.value;
+        const turnoId = turno.value;
+
+        if (!prestacionId) {
+            return;
+        }
+
+        if (!turnoId) {
+
+            mostrarError("Debe seleccionar un turno.");
+            return;
+        }
+
+        const opcionSeleccionada =
+            this.options[this.selectedIndex];
+
+        const origen = opcionSeleccionada.dataset.origen;
+
+        if (
+            origen !== "PARTICULAR" &&
+            origen !== "OBRA_SOCIAL"
+        ) {
+
+            mostrarError(
+                "No se pudo determinar el origen de la prestación."
+            );
+
+            return;
+        }
+
+        // ==================================================
+        // CONSULTAR IMPORTE
+        // ==================================================
+
+        const url =
+            "/caja/ajax/importe-prestacion/?" +
+            "prestacion_id=" +
+            encodeURIComponent(prestacionId) +
+            "&origen=" +
+            encodeURIComponent(origen) +
+            "&turno_id=" +
+            encodeURIComponent(turnoId);
+
+        try {
+
+            const response = await fetch(url);
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data.error ||
+                    "No se pudo obtener el importe."
+                );
+            }
+
+            // Evitar importes de selecciones anteriores.
+            if (
+                numeroSolicitud !== solicitudActual ||
+                prestacion.value !== prestacionId ||
+                turno.value !== turnoId ||
+                !Array.from(prestacion.options).some(
+                    option =>
+                        option.value === prestacionId &&
+                        option.dataset.origen === origen
+                )
+            ) {
+                return;
+            }
+
+            // ==================================================
+            // IMPORTE
+            // ==================================================
+
+            const valor = Number(data.importe);
+
+            if (!Number.isFinite(valor) || valor < 0) {
+                throw new Error(
+                    "El servidor devolvió un importe inválido."
+                );
+            }
+
+            importe.value = valor.toFixed(2);
+
+            // ==================================================
+            // COSEGURO
+            // ==================================================
+
+            opcionSeleccionada.dataset.tieneCoseguro =
+                data.tiene_coseguro ? "1" : "0";
+
+            opcionSeleccionada.dataset.importeCoseguro =
+                parseFloat(
+                    data.importe_coseguro || 0
+                ).toFixed(2);
+
+            // ==================================================
+            // COPAGO
+            // ==================================================
+
+            opcionSeleccionada.dataset.tieneCopago =
+                data.tiene_copago ? "1" : "0";
+
+            opcionSeleccionada.dataset.importeCopago =
+                parseFloat(
+                    data.importe_copago || 0
+                ).toFixed(2);
+
+            // ==================================================
+            // HABILITAR AGREGAR PRESTACIÓN
+            // ==================================================
+
+            if (btnAgregar) {
+                btnAgregar.disabled = false;
+            }
+
+        } catch (error) {
+
+            if (numeroSolicitud !== solicitudActual) {
+                return;
+            }
+
+            console.error(
+                "Error obteniendo importe:",
+                error
+            );
 
             importe.value = "";
 
-
-            if(!this.value){
-                return;
+            if (btnAgregar) {
+                btnAgregar.disabled = true;
             }
 
-
-            if(!turno.value){
-
-                mostrarError(
-                    "Debe seleccionar un turno."
-                );
-
-                return;
-            }
-
-
-            // ==========================================
-            // OBTENER ORIGEN DE LA PRESTACIÓN
-            // ==========================================
-
-            const opcionSeleccionada =
-                this.options[
-                    this.selectedIndex
-                ];
-
-            const origen =
-                opcionSeleccionada.dataset.origen;
-
-
-            if(!origen){
-
-                mostrarError(
-                    "No se pudo determinar el origen de la prestación."
-                );
-
-                return;
-            }
-
-
-            // ==========================================
-            // CONSULTAR IMPORTE
-            // ==========================================
-
-            const url =
-                "/caja/ajax/importe-prestacion/?" +
-                "prestacion_id=" +
-                encodeURIComponent(
-                    this.value
-                ) +
-                "&origen=" +
-                encodeURIComponent(
-                    origen
-                ) +
-                "&turno_id=" +
-                encodeURIComponent(
-                    turno.value
-                );
-
-
-            fetch(url)
-
-            .then(async response => {
-
-                const data =
-                    await response.json();
-
-
-                if(!response.ok){
-
-                    throw new Error(
-                        data.error ||
-                        "No se pudo obtener el importe."
-                    );
-
-                }
-
-
-                return data;
-
-            })
-
-            .then(data => {
-
-                // ==========================================
-                // VALOR TOTAL DE LA PRESTACIÓN
-                // ==========================================
-
-                importe.value =
-                    parseFloat(
-                        data.importe || 0
-                    ).toFixed(2);
-
-
-                // ==========================================
-                // OPCIÓN SELECCIONADA
-                // ==========================================
-
-                const opcionSeleccionada =
-                    prestacion.options[
-                        prestacion.selectedIndex
-                    ];
-
-
-                // ==========================================
-                // COSEGURO
-                // ==========================================
-
-                opcionSeleccionada.dataset.tieneCoseguro =
-                    data.tiene_coseguro
-                        ? "1"
-                        : "0";
-
-
-                opcionSeleccionada.dataset.importeCoseguro =
-                    parseFloat(
-                        data.importe_coseguro || 0
-                    ).toFixed(2);
-
-
-                // ==========================================
-                // COPAGO
-                // ==========================================
-
-                opcionSeleccionada.dataset.tieneCopago =
-                    data.tiene_copago
-                        ? "1"
-                        : "0";
-
-
-                opcionSeleccionada.dataset.importeCopago =
-                    parseFloat(
-                        data.importe_copago || 0
-                    ).toFixed(2);
-
-
-                // ==========================================
-                // DEBUG TEMPORAL
-                // ==========================================
-
-                console.log(
-                    "Prestación:",
-                    data.codigo,
-
-                    "| Valor:",
-                    data.importe,
-
-                    "| Tiene coseguro:",
-                    data.tiene_coseguro,
-
-                    "| Coseguro:",
-                    data.importe_coseguro,
-
-                    "| Tiene copago:",
-                    data.tiene_copago,
-
-                    "| Copago:",
-                    data.importe_copago
-                );
-
-            })
-
-            .catch(error => {
-
-                console.error(
-                    "Error obteniendo importe:",
-                    error
-                );
-
-                importe.value = "";
-
-                mostrarError(
-                    error.message
-                );
-
-            });
-
+            mostrarError(error.message);
         }
+    });
+
+    // ==================================================
+    // INVALIDAR CONSULTAS AL CAMBIAR TURNO O MODALIDAD
+    // ==================================================
+
+    turno.addEventListener("change", function() {
+        ++solicitudActual;
+    });
+
+    const radios = document.querySelectorAll(
+        'input[name="modalidad_cobro"]'
     );
 
+    radios.forEach(function(radio) {
+
+        radio.addEventListener("change", function() {
+            ++solicitudActual;
+        });
+    });
 }

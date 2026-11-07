@@ -103,11 +103,96 @@
     </div>
 </div>
 
+
+<!-- ========================================= -->
+<!-- MODALIDAD DE COBRO -->
+<!-- ========================================= -->
+
 <input
     type="hidden"
     id="tipo_cobertura"
     value=""
 >
+
+<div
+    id="contenedor_modalidad_cobro"
+    class="card border-primary mb-3 d-none"
+>
+    <div class="card-header bg-light">
+        <strong>
+            <i class="bi bi-cash-coin me-1"></i>
+            Modalidad de Cobro
+        </strong>
+    </div>
+
+    <div class="card-body">
+
+        <div
+            id="opciones_modalidad_cobro"
+            class="d-none"
+        >
+            <div class="form-check mb-2">
+
+                <input
+                    class="form-check-input"
+                    type="radio"
+                    name="modalidad_cobro"
+                    id="modalidad_obra_social"
+                    value="OBRA_SOCIAL"
+                >
+
+                <label
+                    class="form-check-label"
+                    for="modalidad_obra_social"
+                    id="label_modalidad_obra_social"
+                >
+                    Obra Social
+                </label>
+
+            </div>
+
+            <div class="form-check">
+
+                <input
+                    class="form-check-input"
+                    type="radio"
+                    name="modalidad_cobro"
+                    id="modalidad_particular"
+                    value="PARTICULAR"
+                >
+
+                <label
+                    class="form-check-label"
+                    for="modalidad_particular"
+                >
+                    Particular
+                </label>
+
+            </div>
+        </div>
+
+        <div
+            id="modalidad_particular_automatica"
+            class="d-none"
+        >
+            <span class="text-success fw-bold">
+                Particular
+            </span>
+
+            <small class="d-block text-muted">
+                Nomenclador particular seleccionado
+                automáticamente.
+            </small>
+        </div>
+
+        <div
+            id="advertencia_modalidad_cobro"
+            class="alert alert-warning mt-3 mb-0 d-none"
+        ></div>
+
+    </div>
+</div>
+
 
                 <!-- ========================= -->
                 <!-- TIPO -->
@@ -457,29 +542,38 @@
 
 
 
-                <!-- ========================= -->
-                <!-- RETENCIÓN -->
-                <!-- ========================= -->
+            
+<!-- ========================= -->
+<!-- RETENCIÓN -->
+<!-- ========================= -->
 
-                <div class="mb-3">
+<div class="mb-3">
 
-                    <label class="form-label">
-                        Retención (Opcional)
-                    </label>
+    <label class="form-label">
+        Retención (Opcional)
+    </label>
 
-                    {{ form.retencion_monto }}
+    {{ form.retencion_monto }}
 
-                </div>
+</div>
 
-                <div class="mb-3">
+<div class="mb-3">
 
-                    <label class="form-label">
-                        Motivo de la Retención
-                    </label>
+    <label class="form-label">
+        Motivo de la Retención
 
-                    {{ form.retencion_motivo }}
+        <span id="avisoMotivoRetencion"
+              class="text-danger fw-bold"
+              style="display: none;">
+            (Si aplica retención, este campo es obligatorio)
+        </span>
 
-                </div>
+    </label>
+
+    {{ form.retencion_motivo }}
+
+</div>
+
 
                 <!-- ========================= -->
                 <!-- OBSERVACIÓN -->
@@ -690,8 +784,62 @@
 
 </div>
 
+
+
 {% load static %}
 
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+
+    const campoRetencion = document.getElementById(
+        "id_retencion_monto"
+    );
+
+    const campoMotivo = document.getElementById(
+        "id_retencion_motivo"
+    );
+
+    const avisoMotivo = document.getElementById(
+        "avisoMotivoRetencion"
+    );
+
+    if (!campoRetencion || !campoMotivo || !avisoMotivo) {
+        return;
+    }
+
+    function actualizarMotivoRetencion() {
+
+        const importe = parseFloat(
+            campoRetencion.value.replace(",", ".")
+        ) || 0;
+
+        const tieneRetencion = importe > 0;
+
+        // Mostrar u ocultar la leyenda roja.
+        avisoMotivo.style.display = tieneRetencion
+            ? "inline"
+            : "none";
+
+        // Motivo obligatorio solamente si hay retención.
+        campoMotivo.required = tieneRetencion;
+    }
+
+    campoRetencion.addEventListener(
+        "input",
+        actualizarMotivoRetencion
+    );
+
+    campoRetencion.addEventListener(
+        "change",
+        actualizarMotivoRetencion
+    );
+
+    // Verificar el estado inicial del formulario.
+    actualizarMotivoRetencion();
+
+});
+</script>
 
 
 <script src="{% static 'caja/js/registrar_cobro/utils.js' %}"></script>

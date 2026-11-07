@@ -1,8 +1,9 @@
-// ======================================================
-// PRESTACIONES
-// ======================================================
 
-function inicializarPrestaciones(){
+ // ======================================================
+ // PRESTACIONES - CONSULTORIO MÉDICO SAN MARTÍN
+ // ======================================================
+
+function inicializarPrestaciones() {
 
     btnAgregarPrestacion = document.getElementById(
         "btn_agregar_prestacion"
@@ -28,44 +29,46 @@ function inicializarPrestaciones(){
         "detalles_json"
     );
 
-    if(
+    if (
         !btnAgregarPrestacion ||
         !selectPrestacion ||
         !inputImporte ||
         !tablaPrestaciones ||
         !totalPrestaciones ||
         !detallesJson
-    ){
+    ) {
+        console.error(
+            "No se pudieron inicializar los controles de prestaciones."
+        );
         return;
     }
 
-
-    // =====================================
+    // ==========================================
     // HABILITAR BOTÓN
-    // =====================================
+    // ==========================================
 
     btnAgregarPrestacion.disabled = true;
 
     selectPrestacion.addEventListener(
         "change",
-        function(){
+        function() {
 
-            btnAgregarPrestacion.disabled =
-                (this.value === "");
+            // ajax.js habilita el botón únicamente
+            // cuando termina de obtener el importe.
 
+            btnAgregarPrestacion.disabled = true;
         }
     );
 
-
-    // =====================================
+    // ==========================================
     // AGREGAR PRESTACIÓN
-    // =====================================
+    // ==========================================
 
     btnAgregarPrestacion.addEventListener(
         "click",
-        function(){
+        function() {
 
-            if(!selectPrestacion.value){
+            if (!selectPrestacion.value) {
 
                 mostrarError(
                     "Debe seleccionar una prestación."
@@ -74,54 +77,26 @@ function inicializarPrestaciones(){
                 return;
             }
 
-
-            // =====================================
-            // OBTENER OPCIÓN SELECCIONADA
-            // =====================================
+            // ======================================
+            // OPCIÓN SELECCIONADA
+            // ======================================
 
             const opcionSeleccionada =
                 selectPrestacion.options[
                     selectPrestacion.selectedIndex
                 ];
 
-
             const origen =
                 opcionSeleccionada.dataset.origen;
 
-
-            // =====================================
-            // COSEGURO
-            // =====================================
-
-            const tieneCoseguro =
-                opcionSeleccionada.dataset.tieneCoseguro === "1";
-
-
-            const importeCoseguro =
-                parseFloat(
-                    opcionSeleccionada.dataset.importeCoseguro || 0
-                );
-
-
-            // =====================================
-            // COPAGO
-            // =====================================
-
-            const tieneCopago =
-                opcionSeleccionada.dataset.tieneCopago === "1";
-
-
-            const importeCopago =
-                parseFloat(
-                    opcionSeleccionada.dataset.importeCopago || 0
-                );
-
-
-            // =====================================
+            // ======================================
             // VALIDAR ORIGEN
-            // =====================================
+            // ======================================
 
-            if(!origen){
+            if (
+                origen !== "PARTICULAR" &&
+                origen !== "OBRA_SOCIAL"
+            ) {
 
                 mostrarError(
                     "No se pudo determinar el origen de la prestación."
@@ -130,84 +105,97 @@ function inicializarPrestaciones(){
                 return;
             }
 
+            // ======================================
+            // VALIDAR IMPORTE
+            // ======================================
 
-            // =====================================
-            // IMPORTE
-            // =====================================
+            const importe = Number(inputImporte.value);
 
-            const importe =
-                parseFloat(
-                    inputImporte.value || 0
-                );
-
-
-            if(importe < 0){
+            if (
+                inputImporte.value.trim() === "" ||
+                !Number.isFinite(importe) ||
+                importe < 0
+            ) {
 
                 mostrarError(
-                    "El importe de la prestación no puede ser negativo."
+                    "El importe de la prestación no es válido."
                 );
 
                 return;
             }
 
+            // ======================================
+            // COSEGURO
+            // ======================================
 
-            // =====================================
-            // CONTROLAR PRESTACIÓN REPETIDA
-            // =====================================
+            const tieneCoseguro =
+                opcionSeleccionada.dataset.tieneCoseguro === "1";
 
-            const existente =
-                prestaciones.find(
-                    p =>
-                        p.id == selectPrestacion.value &&
-                        p.origen == origen
+            const importeCoseguro = Number(
+                opcionSeleccionada.dataset.importeCoseguro || 0
+            );
+
+            // ======================================
+            // COPAGO
+            // ======================================
+
+            const tieneCopago =
+                opcionSeleccionada.dataset.tieneCopago === "1";
+
+            const importeCopago = Number(
+                opcionSeleccionada.dataset.importeCopago || 0
+            );
+
+            if (
+                !Number.isFinite(importeCoseguro) ||
+                !Number.isFinite(importeCopago) ||
+                importeCoseguro < 0 ||
+                importeCopago < 0
+            ) {
+
+                mostrarError(
+                    "El coseguro o copago tiene un importe inválido."
                 );
 
+                return;
+            }
 
-            if(existente){
+            // ======================================
+            // CONTROLAR PRESTACIÓN REPETIDA
+            // ======================================
+
+            const existente = prestaciones.find(
+                p =>
+                    String(p.id) === String(selectPrestacion.value) &&
+                    p.origen === origen
+            );
+
+            if (existente) {
 
                 existente.cantidad++;
-
 
                 mostrarAdvertencia(
                     "La prestación ya estaba agregada. " +
                     "Se incrementó la cantidad."
                 );
 
-
                 renderPrestaciones();
 
-
-                // ===============================
-                // LIMPIAR CONTROLES
-                // ===============================
-
-                selectPrestacion.selectedIndex = 0;
-
-                inputImporte.value = "";
-
-                btnAgregarPrestacion.disabled = true;
-
-                selectPrestacion.focus();
+                limpiarControlesPrestacion();
 
                 return;
             }
 
-
-            // =====================================
+            // ======================================
             // DATOS DE LA PRESTACIÓN
-            // =====================================
+            // ======================================
 
-            const texto =
-                opcionSeleccionada.text;
+            const texto = opcionSeleccionada.text;
+            const partes = texto.split(" - ");
 
-
-            const partes =
-                texto.split(" - ");
-
-
-            // =====================================
+            // ======================================
             // AGREGAR AL ARRAY
-            // =====================================
+            // ======================================
 
             prestaciones.push({
 
@@ -217,115 +205,70 @@ function inicializarPrestaciones(){
 
                 codigo: partes[0],
 
-                descripcion:
-                    partes.slice(1).join(" - "),
+                descripcion: partes.slice(1).join(" - "),
 
                 cantidad: 1,
 
-
-                // =================================
-                // VALOR TOTAL PRESTACIÓN
-                // =================================
-
+                // Valor completo de la prestación
                 importe: importe,
 
+                // Coseguro
+                tiene_coseguro: tieneCoseguro,
+                importe_coseguro: importeCoseguro,
 
-                // =================================
-                // COSEGURO
-                // =================================
-
-                tiene_coseguro:
-                    tieneCoseguro,
-
-                importe_coseguro:
-                    importeCoseguro,
-
-
-                // =================================
-                // COPAGO
-                // =================================
-
-                tiene_copago:
-                    tieneCopago,
-
-                importe_copago:
-                    importeCopago
+                // Copago
+                tiene_copago: tieneCopago,
+                importe_copago: importeCopago
 
             });
-
-
-            // =====================================
-            // DEBUG TEMPORAL
-            // =====================================
-
-            console.log(
-                "Prestación agregada:",
-                {
-                    codigo: partes[0],
-                    origen: origen,
-                    importe: importe,
-
-                    tiene_coseguro:
-                        tieneCoseguro,
-
-                    importe_coseguro:
-                        importeCoseguro,
-
-                    tiene_copago:
-                        tieneCopago,
-
-                    importe_copago:
-                        importeCopago
-                }
-            );
-
 
             mostrarExito(
                 "Prestación agregada correctamente."
             );
 
-
             renderPrestaciones();
 
-
-            // ===============================
-            // LIMPIAR CONTROLES
-            // ===============================
-
-            selectPrestacion.selectedIndex = 0;
-
-            inputImporte.value = "";
-
-            btnAgregarPrestacion.disabled = true;
-
-            selectPrestacion.focus();
-
+            limpiarControlesPrestacion();
         }
     );
 
+    // ==========================================
+    // LIMPIAR CONTROLES
+    // ==========================================
 
-    // =====================================
-    // ELIMINAR
-    // =====================================
+    function limpiarControlesPrestacion() {
 
-    window.eliminarPrestacion =
-        function(index){
+        selectPrestacion.selectedIndex = 0;
 
-            prestaciones.splice(
-                index,
-                1
-            );
+        inputImporte.value = "";
 
+        btnAgregarPrestacion.disabled = true;
 
-            mostrarAdvertencia(
-                "Prestación eliminada."
-            );
+        selectPrestacion.focus();
+    }
 
+    // ==========================================
+    // ELIMINAR PRESTACIÓN
+    // ==========================================
 
-            renderPrestaciones();
+    window.eliminarPrestacion = function(index) {
 
-        };
+        if (
+            !Number.isInteger(index) ||
+            index < 0 ||
+            index >= prestaciones.length
+        ) {
+            return;
+        }
 
+        prestaciones.splice(index, 1);
+
+        mostrarAdvertencia(
+            "Prestación eliminada."
+        );
+
+        renderPrestaciones();
+    };
 }
 
 
@@ -333,84 +276,114 @@ function inicializarPrestaciones(){
 // RENDER PRESTACIONES
 // ======================================================
 
-function renderPrestaciones(){
+function renderPrestaciones() {
+
+    if (
+        !tablaPrestaciones ||
+        !detallesJson ||
+        !totalPrestaciones
+    ) {
+        return;
+    }
 
     tablaPrestaciones.innerHTML = "";
 
+    prestaciones.forEach(function(item, index) {
 
-    prestaciones.forEach(
-        function(item,index){
+        const fila = document.createElement("tr");
 
-            tablaPrestaciones.innerHTML += `
+        // ======================================
+        // CÓDIGO
+        // ======================================
 
-                <tr>
+        const celdaCodigo = document.createElement("td");
+        celdaCodigo.textContent = item.codigo || "";
+        fila.appendChild(celdaCodigo);
 
-                    <td>
-                        ${item.codigo}
-                    </td>
+        // ======================================
+        // DESCRIPCIÓN
+        // ======================================
 
-                    <td>
-                        ${item.descripcion}
-                    </td>
+        const celdaDescripcion = document.createElement("td");
+        celdaDescripcion.textContent = item.descripcion || "";
+        fila.appendChild(celdaDescripcion);
 
-                    <td class="text-center">
-                        ${item.cantidad}
-                    </td>
+        // ======================================
+        // CANTIDAD
+        // ======================================
 
-                    <td class="text-end">
+        const celdaCantidad = document.createElement("td");
+        celdaCantidad.className = "text-center";
+        celdaCantidad.textContent = item.cantidad;
+        fila.appendChild(celdaCantidad);
 
-                        $ ${formatoMoneda(
-                            item.cantidad *
-                            item.importe
-                        )}
+        // ======================================
+        // IMPORTE TOTAL
+        // ======================================
 
-                    </td>
+        const celdaImporte = document.createElement("td");
+        celdaImporte.className = "text-end";
 
-                    <td class="text-center">
+        celdaImporte.textContent =
+            "$ " + formatoMoneda(
+                Number(item.cantidad) * Number(item.importe)
+            );
 
-                        <button
-                            type="button"
-                            class="btn btn-danger btn-sm"
-                            onclick="eliminarPrestacion(${index})">
+        fila.appendChild(celdaImporte);
 
-                            ×
+        // ======================================
+        // ELIMINAR
+        // ======================================
 
-                        </button>
+        const celdaAcciones = document.createElement("td");
+        celdaAcciones.className = "text-center";
 
-                    </td>
+        const botonEliminar = document.createElement("button");
 
-                </tr>
+        botonEliminar.type = "button";
+        botonEliminar.className = "btn btn-danger btn-sm";
+        botonEliminar.textContent = "×";
 
-            `;
+        botonEliminar.addEventListener("click", function() {
+            eliminarPrestacion(index);
+        });
 
-        }
-    );
+        celdaAcciones.appendChild(botonEliminar);
+        fila.appendChild(celdaAcciones);
 
+        tablaPrestaciones.appendChild(fila);
+    });
 
-    // =====================================
+    // ==========================================
     // ACTUALIZAR JSON
-    // =====================================
+    // ==========================================
 
-    detallesJson.value =
-        JSON.stringify(
-            prestaciones
+    detallesJson.value = JSON.stringify(prestaciones);
+
+    // ==========================================
+    // ACTUALIZAR TOTAL
+    // ==========================================
+
+    totalPrestaciones.textContent =
+        "$ " + formatoMoneda(
+            obtenerTotalPrestaciones()
         );
 
-
-    // =====================================
+    // ==========================================
     // ACTUALIZAR RESUMEN
-    // =====================================
+    // ==========================================
 
-    actualizarResumen();
-
-    // =====================================
-    // ACTUALIZAR BOTÓN CONSTANCIA
-    // =====================================
-
-    if(
-        typeof actualizarBotonConstancia === "function"
-    ){
-        actualizarBotonConstancia();
+    if (typeof actualizarResumen === "function") {
+        actualizarResumen();
     }
 
+    // ==========================================
+    // ACTUALIZAR CONSTANCIA
+    // ==========================================
+
+    if (
+        typeof actualizarBotonConstancia === "function"
+    ) {
+        actualizarBotonConstancia();
+    }
 }
