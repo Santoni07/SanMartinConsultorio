@@ -16,6 +16,7 @@ from .forms import (
     CobroConsultaForm,
     AnularMovimientoCajaForm,
     CerrarCajaForm,
+    conceptos_disponibles_por_sede,
 )
 from core.models import CentroMedico, PerfilUsuario
 import json
@@ -1082,12 +1083,11 @@ def registrar_cobro(request):
 
             if origen == "PARTICULAR":
 
+
                 concepto = (
-                    ConceptoFacturacion.objects
-                    .select_related("nomenclador")
+                    conceptos_disponibles_por_sede(centro_medico)
                     .filter(
                         pk=identificador,
-                        activo=True,
                         nomenclador__isnull=False
                     )
                     .first()
@@ -1096,7 +1096,7 @@ def registrar_cobro(request):
                 if not concepto:
                     raise ValueError(
                         "El concepto particular no existe "
-                        "o no está activo."
+                        "o no está habilitado para esta sede."
                     )
 
                 importe = Decimal(
@@ -2351,6 +2351,13 @@ from django.http import JsonResponse
 @login_required
 def ajax_prestaciones(request):
 
+    centro_medico = obtener_centro_activo(request)
+
+    if not centro_medico or not validar_permiso_caja(request):
+        return JsonResponse({
+            "error": "No tiene acceso a la caja de esta sede."
+        }, status=403)
+
     tipo = request.GET.get("tipo")
     turno_id = request.GET.get("turno_id")
     origen = request.GET.get("origen")
@@ -2373,7 +2380,10 @@ def ajax_prestaciones(request):
             "paciente",
             "paciente__obrasocial",
             "paciente__plan_obra_social",
-        ).get(pk=turno_id)
+        ).get(
+            pk=turno_id,
+            centro_medico=centro_medico
+        )
 
     except Turnos.DoesNotExist:
         return JsonResponse({
@@ -2393,16 +2403,12 @@ def ajax_prestaciones(request):
     if origen == "PARTICULAR":
 
         prestaciones = (
-            ConceptoFacturacion.objects
+            conceptos_disponibles_por_sede(centro_medico)
             .filter(
-                activo=True,
                 tipo_concepto=tipo,
                 nomenclador__isnull=False,
             )
-            .select_related("nomenclador")
-            .order_by("nomenclador__descripcion")
         )
-
         for p in prestaciones:
             data.append({
                 "id": p.id,
@@ -2479,6 +2485,13 @@ def ajax_prestaciones(request):
 
 @login_required
 def ajax_importe_prestacion(request):
+    centro_medico = obtener_centro_activo(request)
+
+    if not centro_medico or not validar_permiso_caja(request):
+        return JsonResponse({
+                "error": "No tiene acceso a la caja de esta sede.",
+                "importe": 0,
+        }, status=403)
 
     prestacion_id = request.GET.get("prestacion_id")
     origen = request.GET.get("origen")
@@ -2495,7 +2508,10 @@ def ajax_importe_prestacion(request):
             "paciente",
             "paciente__obrasocial",
             "paciente__plan_obra_social",
-        ).get(pk=turno_id)
+        ).get(
+            pk=turno_id,
+            centro_medico=centro_medico
+        )
 
     except Turnos.DoesNotExist:
         return JsonResponse({
@@ -2515,18 +2531,19 @@ def ajax_importe_prestacion(request):
 
         try:
             concepto = (
-                ConceptoFacturacion.objects
-                .select_related("nomenclador")
+                conceptos_disponibles_por_sede(centro_medico)
                 .get(
                     pk=prestacion_id,
-                    activo=True,
                     nomenclador__isnull=False,
                 )
             )
 
         except ConceptoFacturacion.DoesNotExist:
             return JsonResponse({
-                "error": "La prestación particular no existe.",
+                "error": (
+                    "La prestación particular no existe "
+                    "o no está habilitada para esta sede."
+                ),
                 "importe": 0,
             }, status=404)
 
