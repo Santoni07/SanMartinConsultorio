@@ -19,7 +19,7 @@ class Consultorio(models.Model):
 
     def __str__(self):
         return f"{self.centro_medico} - Consultorio {self.numero}"
-    
+
 class Turnos(models.Model):
 
     ESTADOS = [
@@ -28,8 +28,8 @@ class Turnos(models.Model):
         ('AUSENTE', 'Ausente'),
         ('CANCELADO', 'Cancelado'),
     ]
-    
- 
+
+
 
     # 🔵 SEDE A LA QUE PERTENECE EL TURNO
     centro_medico = models.ForeignKey(
@@ -87,6 +87,11 @@ class Turnos(models.Model):
         default='PENDIENTE'
     )
 
+    confirmado = models.BooleanField(
+        default=False,
+        verbose_name="Asistencia confirmada"
+    )
+
     # =====================================================
     # 🔥 TRAZABILIDAD
     # =====================================================
@@ -132,7 +137,7 @@ class Turnos(models.Model):
 
     def __str__(self):
 
-        return f"{self.fecha} {self.hora} - {self.medico} ({self.paciente})"    
+        return f"{self.fecha} {self.hora} - {self.medico} ({self.paciente})"
 
 # =====================================================
 # BLOQUEOS DE AGENDA
@@ -357,7 +362,7 @@ class AgendaMedico(models.Model):
     def __str__(self):
 
         return f"{self.medico} - {self.fecha}"
-    
+
 class ExcepcionAgenda(models.Model):
 
     TIPO = [
@@ -436,7 +441,7 @@ class ExcepcionAgenda(models.Model):
     def __str__(self):
 
         return f"{self.medico} - {self.fecha} - {self.tipo}"
-    
+
 class Sobreturno(models.Model):
 
     ESTADOS = [
@@ -530,8 +535,8 @@ class Sobreturno(models.Model):
 
     def __str__(self):
 
-        return f"Sobreturno - {self.medico} - {self.fecha} {self.hora}" 
-    
+        return f"Sobreturno - {self.medico} - {self.fecha} {self.hora}"
+
 
 
 class HistorialTurno(models.Model):

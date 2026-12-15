@@ -53,4 +53,15 @@ urlpatterns = [
     views.agenda_del_dia,
     name='agenda_del_dia'
 ),
+
+path(
+        'confirmar-turno/<int:turno_id>/',
+        views.confirmar_turno,
+        name='confirmar_turno'
+    ),
+    path(
+        'cancelar-turno-listado/<int:turno_id>/',
+        views.cancelar_turno_listado,
+        name='cancelar_turno_listado'
+    ),
 ]

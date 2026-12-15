@@ -52,13 +52,14 @@
                             name="especialidad"
                             class="form-select">
 
-                            <option value="">
-                                Todas
-                            </option>
+                            <option value="">Todas</option>
 
                             {% for e in especialidades %}
 
-                                <option value="{{ e.id }}">
+                                <option value="{{ e.id }}"
+                                    {% if request.GET.especialidad == e.id|stringformat:"s" %}
+                                        selected
+                                    {% endif %}>
 
                                     {{ e }}
 
@@ -80,13 +81,14 @@
                             name="medico"
                             class="form-select">
 
-                            <option value="">
-                                Todos
-                            </option>
+                            <option value="">Todos</option>
 
                             {% for m in medicos %}
 
-                                <option value="{{ m.id }}">
+                                <option value="{{ m.id }}"
+                                    {% if request.GET.medico == m.id|stringformat:"s" %}
+                                        selected
+                                    {% endif %}>
 
                                     {{ m }}
 
@@ -101,12 +103,14 @@
                     <div class="col-md-3 d-flex align-items-end">
 
                         <button
-    type="submit"
-    name="buscar"
-    value="1"
-    class="btn btn-primary w-100">
-    Buscar
-</button>
+                            type="submit"
+                            name="buscar"
+                            value="1"
+                            class="btn btn-primary w-100">
+
+                            Buscar
+
+                        </button>
 
                     </div>
 
@@ -115,6 +119,19 @@
             </form>
 
             <hr>
+
+            <!-- TOKEN CSRF PARA AJAX -->
+
+            <form id="form-csrf" class="d-none">
+                {% csrf_token %}
+            </form>
+
+            <!-- NOTIFICACIONES -->
+
+            <div id="mensaje-agenda"
+                 class="alert d-none"
+                 role="alert">
+            </div>
 
             <div class="table-responsive">
 
@@ -125,34 +142,28 @@
                         <tr>
 
                             <th>Hora</th>
-
                             <th>Paciente</th>
-
                             <th>Edad</th>
-
                             <th>DNI</th>
-
                             <th>Teléfono</th>
-
                             <th>Obra Social</th>
-
                             <th>Médico</th>
-
                             <th>Especialidad</th>
-
+                            <th class="text-center">Tipo de turno</th>
                             <th>Estado</th>
-
                             <th>Observaciones</th>
+                            <th class="text-center">Asistencia</th>
 
                         </tr>
 
                     </thead>
 
-                    <tbody>
+                    <tbody id="tabla-turnos">
 
                         {% for turno in turnos %}
 
-                        <tr>
+                        <tr id="turno-{{ turno.id }}"
+                            class="fila-turno">
 
                             <td>
                                 {{ turno.hora|time:"H:i" }}
@@ -161,83 +172,78 @@
                             <td>
 
                                 <strong>
-
                                     {{ turno.paciente.apellido }},
-
                                     {{ turno.paciente.nombre }}
-
                                 </strong>
 
                             </td>
 
                             <td>
-
                                 {{ turno.paciente.edad }}
-
                             </td>
 
                             <td>
-
                                 {{ turno.paciente.dni }}
-
                             </td>
 
                             <td>
-
                                 {{ turno.paciente.telefono }}
-
                             </td>
 
                             <td>
-
                                 {{ turno.paciente.obrasocial }}
-
                             </td>
 
                             <td>
-
                                 {{ turno.medico }}
-
                             </td>
 
                             <td>
-
                                 {{ turno.especialidad }}
-
                             </td>
+
+                            <td class="text-center">
+
+    {% if turno.es_sobreturno %}
+
+        <span class="badge bg-warning text-dark">
+            Sobreturno
+        </span>
+
+    {% else %}
+
+        <span class="badge bg-primary">
+            Turno
+        </span>
+
+    {% endif %}
+
+</td>
 
                             <td>
 
                                 {% if turno.estado == "PENDIENTE" %}
 
                                     <span class="badge bg-warning text-dark">
-
                                         Pendiente
-
                                     </span>
 
                                 {% elif turno.estado == "ATENDIDO" %}
 
                                     <span class="badge bg-success">
-
                                         Atendido
-
                                     </span>
 
                                 {% elif turno.estado == "AUSENTE" %}
 
                                     <span class="badge bg-secondary">
-
                                         Ausente
-
                                     </span>
 
                                 {% else %}
 
                                     <span class="badge bg-danger">
-
                                         Cancelado
-
                                     </span>
 
                                 {% endif %}
@@ -245,8 +251,63 @@
                             </td>
 
                             <td>
-
                                 {{ turno.observaciones|default:"-" }}
+                            </td>
+
+                            <!-- CONFIRMACIÓN DE ASISTENCIA -->
+
+                            <td class="text-center"
+                                id="asistencia-{{ turno.id }}">
+
+                                {% if turno.estado == "PENDIENTE" %}
+
+                                    {% if turno.confirmado %}
+
+                                        <span
+                                            class="btn btn-success btn-sm"
+                                            title="Asistencia confirmada">
+
+                                            <i class="bi bi-check-lg"></i>
+
+                                        </span>
+
+                                    {% else %}
+
+                                        <div class="d-flex justify-content-center gap-2">
+
+                                            <button
+                                                type="button"
+                                                class="btn btn-success btn-sm text-dark fw-bold"
+                                                title="Confirmar asistencia"
+                                                aria-label="Confirmar asistencia"
+                                                data-url="{% url 'turnos:confirmar_turno' turno.id %}"
+                                                onclick="confirmarTurno(this, {{ turno.id }})">
+
+                                                <span class="text-black fw-bold fs-6">✔</span>
+
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                class="btn btn-danger btn-sm text-dark fw-bold"
+                                                title="Cancelar turno"
+                                                aria-label="Cancelar turno"
+                                                data-url="{% url 'turnos:cancelar_turno_listado' turno.id %}"
+                                                onclick="cancelarTurno(this, {{ turno.id }})">
+
+                                                <span class="text-black fw-bold fs-6">✖</span>
+
+                                            </button>
+
+                                        </div>
+
+                                    {% endif %}
+
+                                {% else %}
+
+                                    <span class="text-muted">—</span>
+
+                                {% endif %}
 
                             </td>
 
@@ -256,8 +317,7 @@
 
                         <tr>
 
-                            <td
-                                colspan="10"
+                            <td colspan="12"
                                 class="text-center">
 
                                 No hay turnos para la fecha seleccionada.
@@ -280,7 +340,9 @@
 
                     Total de turnos:
 
-                    {{ turnos|length }}
+                    <span id="total-turnos">
+                        {{ turnos|length }}
+                    </span>
 
                 </strong>
 
@@ -291,5 +353,237 @@
     </div>
 
 </div>
+
+<script>
+
+    // ==========================================
+    // TOKEN CSRF
+    // ==========================================
+
+    const csrfToken = document.querySelector(
+        '#form-csrf [name=csrfmiddlewaretoken]'
+    ).value;
+
+
+    // ==========================================
+    // NOTIFICACIONES
+    // ==========================================
+
+    let temporizadorMensaje;
+
+    function mostrarMensaje(mensaje, tipo) {
+
+        const alerta = document.getElementById(
+            'mensaje-agenda'
+        );
+
+        clearTimeout(temporizadorMensaje);
+
+        alerta.className = 'alert alert-' + tipo;
+
+        alerta.textContent = mensaje;
+
+        temporizadorMensaje = setTimeout(function () {
+
+            alerta.classList.add('d-none');
+
+        }, 3500);
+
+    }
+
+
+    // ==========================================
+    // BLOQUEAR BOTONES DURANTE LA OPERACIÓN
+    // ==========================================
+
+    function bloquearBotones(turnoId, bloquear) {
+
+        const celda = document.getElementById(
+            'asistencia-' + turnoId
+        );
+
+        if (!celda) return;
+
+        celda.querySelectorAll('button').forEach(
+            function (boton) {
+
+                boton.disabled = bloquear;
+
+            }
+        );
+
+    }
+
+
+    // ==========================================
+    // PETICIÓN AJAX
+    // ==========================================
+
+    async function enviarAccion(url) {
+
+        const respuesta = await fetch(url, {
+
+            method: 'POST',
+
+            credentials: 'same-origin',
+
+            headers: {
+
+                'X-CSRFToken': csrfToken,
+
+                'X-Requested-With': 'XMLHttpRequest'
+
+            }
+
+        });
+
+        const tipoContenido = respuesta.headers.get(
+            'content-type'
+        ) || '';
+
+        if (!tipoContenido.includes('application/json')) {
+
+            throw new Error(
+                'No se pudo realizar la operación. Verifique su sesión.'
+            );
+
+        }
+
+        const datos = await respuesta.json();
+
+        if (!respuesta.ok || !datos.ok) {
+
+            throw new Error(
+                datos.mensaje || 'No se pudo realizar la operación.'
+            );
+
+        }
+
+        return datos;
+
+    }
+
+
+    // ==========================================
+    // CONFIRMAR ASISTENCIA
+    // ==========================================
+
+    async function confirmarTurno(boton, turnoId) {
+
+        bloquearBotones(turnoId, true);
+
+        try {
+
+            const datos = await enviarAccion(
+                boton.dataset.url
+            );
+
+            const celda = document.getElementById(
+                'asistencia-' + turnoId
+            );
+
+            celda.innerHTML = `
+                <span
+                    class="btn btn-success btn-sm"
+                    title="Asistencia confirmada">
+
+                    <i class="bi bi-check-lg"></i>
+
+                </span>
+            `;
+
+            mostrarMensaje(datos.mensaje, 'success');
+
+        } catch (error) {
+
+            mostrarMensaje(error.message, 'danger');
+
+        } finally {
+
+            bloquearBotones(turnoId, false);
+
+        }
+
+    }
+
+
+    // ==========================================
+    // CANCELAR TURNO
+    // ==========================================
+
+    async function cancelarTurno(boton, turnoId) {
+
+        bloquearBotones(turnoId, true);
+
+        try {
+
+            const datos = await enviarAccion(
+                boton.dataset.url
+            );
+
+            const fila = document.getElementById(
+                'turno-' + turnoId
+            );
+
+            if (fila) {
+
+                fila.remove();
+
+            }
+
+            actualizarTotal();
+
+            mostrarMensaje(datos.mensaje, 'success');
+
+        } catch (error) {
+
+            mostrarMensaje(error.message, 'danger');
+
+        } finally {
+
+            bloquearBotones(turnoId, false);
+
+        }
+
+    }
+
+
+    // ==========================================
+    // ACTUALIZAR TOTAL DE TURNOS
+    // ==========================================
+
+    function actualizarTotal() {
+
+        const filas = document.querySelectorAll(
+            '#tabla-turnos .fila-turno'
+        );
+
+        const total = filas.length;
+
+        document.getElementById(
+            'total-turnos'
+        ).textContent = total;
+
+        if (total === 0) {
+
+            document.getElementById(
+                'tabla-turnos'
+            ).innerHTML = `
+                <tr>
+
+                    <td colspan="12" class="text-center">
+
+                        No hay turnos para la fecha seleccionada.
+
+                    </td>
+
+                </tr>
+            `;
+
+        }
+
+    }
+
+</script>
 
 {% endblock %}

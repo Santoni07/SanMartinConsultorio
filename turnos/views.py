@@ -16,11 +16,13 @@ from .forms import AgendaMedicoForm,ConfiguracionAgendaForm,ExcepcionAgendaForm,
 from .models import DisponibilidadMedico,ExcepcionAgenda
 from turnos.utils.agenda   import obtener_agenda_dia
 from turnos.utils.utils_historial import registrar_historial_turno
-from collections import defaultdict   
+from collections import defaultdict
 from core.models import CentroMedico
 from django.db.models import Q
 from core.utils import mostrar_exito, mostrar_error
 from core.utils import obtener_centro_activo
+from django.views.decorators.http import require_POST
+from django.db import transaction
 def obtener_consultorio_disponible(
     fecha,
     hora_inicio,
@@ -338,7 +340,7 @@ def ver_disponibilidad(request):
         return redirect('turnos:seleccionar_paciente')
 
     # 🔵 SEDE ACTIVA
-    
+
     centro_id = request.session.get('centro_id')
 
     centro_activo = None
@@ -431,7 +433,7 @@ def ver_disponibilidad(request):
 
         dia_data = []
 
-        
+
         # 🔵 TURNOS NORMALES
         for hora in horarios:
 
@@ -506,7 +508,7 @@ def ver_disponibilidad(request):
                 'estado': s.estado,
                 'paciente': s.paciente,
                 'observaciones': s.observaciones,
-              #'tiempo_reservado': turno.tiempo_reservado, 
+              #'tiempo_reservado': turno.tiempo_reservado,
                 'sobreturno_id': s.id,
                 'tipo': 'sobreturno'
             })
@@ -514,8 +516,8 @@ def ver_disponibilidad(request):
         disponibilidad[dia] = dia_data
 
     horarios_ordenados = sorted(horarios_globales)
-    
-    
+
+
 
     agendas_medico = AgendaMedico.objects.filter(
         medico=medico
@@ -554,8 +556,8 @@ def ver_disponibilidad(request):
         'horarios': horarios_ordenados,
         'offset': offset,
     })
-    
-    
+
+
 @login_required
 def crear_sobreturno(request):
 
@@ -699,7 +701,7 @@ def crear_sobreturno(request):
 
             return redirect('turnos:ver_disponibilidad')
 
-        
+
         # =====================================================
         # 🔥 CREAR SOBRETURNO
         # =====================================================
@@ -734,7 +736,7 @@ def crear_sobreturno(request):
         print("Médico:", medico_id)
         print("Paciente:", paciente_id)
         print("Centro:", centro_activo.id)
-        
+
         try:
 
             turno = Turnos.objects.create(
@@ -977,7 +979,7 @@ def reservar_turno(request):
 
                 es_sobreturno=False
             )
-           
+
             # =================================================
             # 🔥 HISTORIAL
             # =================================================
@@ -1083,7 +1085,7 @@ def reservar_turno(request):
 
             es_sobreturno=False
         )
-        
+
          # =====================================================
             # BLOQUEAR HORARIOS SIGUIENTES
             # =====================================================
@@ -1139,7 +1141,7 @@ def reservar_turno(request):
                         motivo=f"Continuación del turno {turno.id}"
 
                     )
-                    
+
                     print("BLOQUEO CREADO:", hora_bloqueada)
 
         # =====================================================
@@ -1227,7 +1229,7 @@ def buscar_turnos_por_dni(request):
     return render(request, 'turnos/buscar_turnos_dni.html', {
         'paciente': paciente,
         'turnos': turnos_futuros
-    })   
+    })
 
 
 @login_required
@@ -1671,7 +1673,7 @@ def cargar_agenda_medico(request):
     return render(request, 'turnos/cargar_agenda_medico.html', {
         'form': form
     })
- 
+
 @login_required
 def historial_turnos_medico(request):
 
@@ -2108,7 +2110,7 @@ def crear_excepcion(request):
         centro_activo = CentroMedico.objects.filter(
             id=centro_id
         ).first()
-    
+
 
     medicos = Medico.objects.all()
 
@@ -2437,7 +2439,7 @@ def crear_excepcion(request):
                     s.save()
 
                     sobreturnos_cancelados += 1
-                
+
                 # =============================================
                 # 🔴 ELIMINAR AGENDA ORIGINAL
                 # =============================================
@@ -2562,8 +2564,8 @@ def crear_excepcion(request):
                     f"Se cancelaron {cancelados} turnos. Consultorio: {consultorio.numero}"
                 )
 
-            
-            
+
+
             # =================================================
             # 🔥 OK
             # =================================================
@@ -2651,7 +2653,7 @@ def agenda_rapida(request):
                 return redirect(
                     "turnos:agenda_rapida"
                 )
-                
+
 
             data = form.cleaned_data
             medico = data['medico']
@@ -2670,15 +2672,15 @@ def agenda_rapida(request):
                     mensaje="Debe seleccionar un consultorio para generar la agenda.",
 
                 )
-                
-                
+
+
 
             consultorio = Consultorio.objects.get(id=consultorio_id)
 
             # 🔥 GENERAR PREVIEW CORRECTO
             preview = generar_preview(data)
             print("PREVIEW:", preview)
-            
+
 
             for d in preview:
 
@@ -2913,7 +2915,7 @@ def excepciones_detalle(request):
         'fecha': fecha,
         'pacientes': pacientes_afectados
     })
-    
+
 @login_required
 def ver_disponibilidad_consulta(request):
 
@@ -3152,7 +3154,7 @@ def seleccionar_medico_consulta(request):
     return render(request, 'turnos/seleccionar_medico_consulta.html', {
         'form': form
     })
-    
+
 
 def eliminar_sobreturno(request, sobreturno_id):
 
@@ -3183,7 +3185,7 @@ def tablero_consultorios(request):
         centro_activo = CentroMedico.objects.filter(
             id=centro_id
         ).first()
-    
+
 
     fecha_str = request.GET.get('fecha')
 
@@ -3352,7 +3354,7 @@ def consultar_consultorios_disponibles(request):
         centro_activo = CentroMedico.objects.filter(
             id=centro_id
         ).first()
-    
+
 
     fecha = request.GET.get('fecha')
     hora_inicio = request.GET.get('hora_inicio')
@@ -3477,8 +3479,8 @@ def validar_agenda(request):
     return JsonResponse({
         'existe': existe
     })
-    
-    
+
+
 @login_required
 def historial_turno(request, turno_id):
 
@@ -3502,7 +3504,7 @@ def historial_turno(request, turno_id):
             'historial': historial
         }
     )
-    
+
 @login_required
 def previsualizar_excepcion(request):
 
@@ -3605,7 +3607,7 @@ def previsualizar_excepcion(request):
         'pacientes': pacientes
 
     })
-    
+
 from especialidades.models import Especialidades
 
 @login_required
@@ -3703,3 +3705,198 @@ def agenda_del_dia(request):
         "turnos/agenda_del_dia.html",
         context
     )
+
+
+def validar_operacion_agenda_diaria(request):
+
+    centro_id = request.session.get("centro_id")
+
+    if not centro_id:
+        return None
+
+    centro_activo = CentroMedico.objects.filter(
+        id=centro_id,
+        activo=True
+    ).first()
+
+    if not centro_activo:
+        return None
+
+    perfil = getattr(request.user, "perfilusuario", None)
+
+    if not perfil or not perfil.activo:
+        return None
+
+    if perfil.rol not in ["ADMIN", "RECEPCION", "GERENCIA"]:
+        return None
+
+    if perfil.rol == "ADMIN":
+        return centro_activo
+
+    if perfil.centro_principal_id == centro_activo.id:
+        return centro_activo
+
+    if perfil.centros.filter(id=centro_activo.id).exists():
+        return centro_activo
+
+    return None
+@login_required
+@require_POST
+@transaction.atomic
+def confirmar_turno(request, turno_id):
+
+    centro_activo = validar_operacion_agenda_diaria(request)
+
+    if not centro_activo:
+
+        return JsonResponse({
+            "ok": False,
+            "mensaje": "No tiene permisos para realizar esta operación."
+        }, status=403)
+
+    turno = Turnos.objects.select_for_update().filter(
+        id=turno_id,
+        centro_medico=centro_activo
+    ).first()
+
+    if not turno:
+
+        return JsonResponse({
+            "ok": False,
+            "mensaje": "El turno no existe en esta sede."
+        }, status=404)
+
+    if turno.estado != "PENDIENTE":
+
+        return JsonResponse({
+            "ok": False,
+            "mensaje": "El turno ya no está pendiente."
+        }, status=409)
+
+    turno.confirmado = True
+
+    turno.save(update_fields=["confirmado"])
+
+    return JsonResponse({
+        "ok": True,
+        "confirmado": True,
+        "mensaje": "Asistencia confirmada correctamente."
+    })
+
+@login_required
+@require_POST
+@transaction.atomic
+def cancelar_turno_listado(request, turno_id):
+
+    centro_activo = validar_operacion_agenda_diaria(request)
+
+    if not centro_activo:
+
+        return JsonResponse({
+            "ok": False,
+            "mensaje": "No tiene permisos para realizar esta operación."
+        }, status=403)
+
+    turno = Turnos.objects.select_for_update().filter(
+        id=turno_id,
+        centro_medico=centro_activo
+    ).first()
+
+    if not turno:
+
+        return JsonResponse({
+            "ok": False,
+            "mensaje": "El turno no existe en esta sede."
+        }, status=404)
+
+    if turno.estado != "PENDIENTE":
+
+        return JsonResponse({
+            "ok": False,
+            "mensaje": "El turno ya no está pendiente."
+        }, status=409)
+
+    if turno.confirmado:
+
+        return JsonResponse({
+            "ok": False,
+            "mensaje": "El turno ya fue confirmado."
+        }, status=409)
+
+    # ==========================================
+    # GUARDAR DATOS ANTERIORES
+    # ==========================================
+
+    datos_anteriores = {
+        "estado": turno.estado,
+        "confirmado": turno.confirmado
+    }
+
+    ahora = timezone.now()
+
+    # ==========================================
+    # CANCELAR TURNO
+    # ==========================================
+
+    turno.estado = "CANCELADO"
+
+    turno.cancelado_por = request.user
+
+    turno.fecha_cancelacion = ahora
+
+    turno.sede_operacion = centro_activo
+
+    turno.save(update_fields=[
+        "estado",
+        "cancelado_por",
+        "fecha_cancelacion",
+        "sede_operacion",
+        "fecha_modificacion"
+    ])
+
+    # ==========================================
+    # LIBERAR BLOQUEOS DEL TURNO
+    # ==========================================
+
+    BloqueoAgenda.objects.filter(
+        turno=turno,
+        centro_medico=centro_activo,
+        tipo="TURNO"
+    ).delete()
+
+    # ==========================================
+    # CANCELAR SOBRETURNO VINCULADO
+    # ==========================================
+
+    Sobreturno.objects.filter(
+        turno=turno,
+        centro_medico=centro_activo,
+        estado="PENDIENTE"
+    ).update(
+        estado="CANCELADO",
+        cancelado_por=request.user,
+        fecha_cancelacion=ahora,
+        sede_operacion=centro_activo
+    )
+
+    # ==========================================
+    # REGISTRAR HISTORIAL
+    # ==========================================
+
+    registrar_historial_turno(
+        turno=turno,
+        accion="CANCELADO",
+        usuario=request.user,
+        sede_operacion=centro_activo,
+        descripcion="Turno cancelado desde la agenda del día.",
+        datos_anteriores=datos_anteriores,
+        datos_nuevos={
+            "estado": "CANCELADO",
+            "confirmado": False
+        }
+    )
+
+    return JsonResponse({
+        "ok": True,
+        "mensaje": "Turno cancelado correctamente."
+    })
