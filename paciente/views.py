@@ -184,14 +184,36 @@ class PacienteCreateView(LoginRequiredMixin, CreateView):
 
     def form_valid(self, form):
 
+        response = super().form_valid(form)
+
         messages.success(
             self.request,
             "Paciente creado exitosamente",
         )
 
-        return super().form_valid(form)
+        return response
 
+    # ------------------------------------------------------
+    # REDIRECCIÓN SEGÚN BOTÓN SELECCIONADO
+    # ------------------------------------------------------
 
+    def get_success_url(self):
+
+        accion = self.request.POST.get("accion")
+
+        if accion == "guardar_y_turno":
+
+            # Guardar paciente en la sesión
+            self.request.session["paciente_id"] = self.object.id
+
+            # Limpiar médico seleccionado anteriormente
+            self.request.session.pop("medico_id", None)
+
+            # Ir directamente a seleccionar médico
+            return reverse_lazy("turnos:seleccionar_medico")
+
+        # Mantener el funcionamiento original
+        return super().get_success_url()
 # ==========================================================
 # ELIMINAR PACIENTE
 # ==========================================================
