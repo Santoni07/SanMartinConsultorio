@@ -333,6 +333,7 @@ def seleccionar_medico(request):
         'form': form
     })
 
+
 @login_required
 def ver_disponibilidad(request):
 
@@ -340,7 +341,6 @@ def ver_disponibilidad(request):
         return redirect('turnos:seleccionar_paciente')
 
     # 🔵 SEDE ACTIVA
-
     centro_id = request.session.get('centro_id')
 
     centro_activo = None
@@ -386,6 +386,20 @@ def ver_disponibilidad(request):
         if not agenda:
             continue
 
+        # 🆕 DURACIÓN BASE DE LA AGENDA DEL DÍA
+        duracion_base = (
+            agenda.duracion_turno
+            if hasattr(agenda, 'duracion_turno')
+            else 20
+        )
+
+        # 🆕 OPCIONES DINÁMICAS DE DURACIÓN
+        opciones_duracion = [
+            duracion_base,
+            duracion_base * 2,
+            duracion_base * 3
+        ]
+
         horarios = []
 
         actual = datetime.combine(date.today(), agenda.hora_inicio)
@@ -396,9 +410,7 @@ def ver_disponibilidad(request):
             horarios.append(actual.time())
 
             actual += timedelta(
-                minutes=agenda.duracion_turno
-                if hasattr(agenda, 'duracion_turno')
-                else 20
+                minutes=duracion_base
             )
 
         horarios = sorted(horarios)
@@ -416,6 +428,7 @@ def ver_disponibilidad(request):
         ).exclude(
             estado='CANCELADO'
         )
+
         bloqueos_dia = BloqueoAgenda.objects.filter(
             medico=medico,
             fecha=dia,
@@ -432,7 +445,6 @@ def ver_disponibilidad(request):
         )
 
         dia_data = []
-
 
         # 🔵 TURNOS NORMALES
         for hora in horarios:
@@ -467,35 +479,39 @@ def ver_disponibilidad(request):
 
                 dia_data.append({
 
-                        'hora': hora,
+                    'hora': hora,
 
-                        'estado': 'BLOQUEADO',
+                    'estado': 'BLOQUEADO',
 
-                        'tipo': 'bloqueado',
+                    'tipo': 'bloqueado',
 
-                        'turno_id': bloqueo.turno.id,
+                    'turno_id': bloqueo.turno.id,
 
-                        'paciente': bloqueo.turno.paciente,
+                    'paciente': bloqueo.turno.paciente,
 
-                        'hora_inicio': bloqueo.turno.hora,
+                    'hora_inicio': bloqueo.turno.hora,
 
-                        'tiempo_reservado': bloqueo.turno.tiempo_reservado,
+                    'tiempo_reservado': bloqueo.turno.tiempo_reservado,
 
-                        'observaciones': bloqueo.turno.observaciones,
+                    'observaciones': bloqueo.turno.observaciones,
 
-                    })
+                })
 
                 continue
 
+            # 🟢 TURNO LIBRE CON DURACIONES DINÁMICAS
             dia_data.append({
 
                 'hora': hora,
 
                 'estado': 'libre',
 
-                'tipo': 'normal'
+                'tipo': 'normal',
+
+                'opciones_duracion': opciones_duracion
 
             })
+
         # 🟡 SOBRETURNOS
         for s in sobreturnos:
 
@@ -504,25 +520,29 @@ def ver_disponibilidad(request):
                 horarios_globales.add(s.hora)
 
             dia_data.append({
+
                 'hora': s.hora,
+
                 'estado': s.estado,
+
                 'paciente': s.paciente,
+
                 'observaciones': s.observaciones,
-              #'tiempo_reservado': turno.tiempo_reservado,
+
                 'sobreturno_id': s.id,
+
                 'tipo': 'sobreturno'
+
             })
 
         disponibilidad[dia] = dia_data
 
     horarios_ordenados = sorted(horarios_globales)
 
-
-
     agendas_medico = AgendaMedico.objects.filter(
-    medico=medico,
-    centro_medico=centro_activo
-).order_by('fecha')
+        medico=medico,
+        centro_medico=centro_activo
+    ).order_by('fecha')
 
     resumen_agenda = OrderedDict()
 
@@ -543,19 +563,30 @@ def ver_disponibilidad(request):
         nombre_dia = dias_es[dia]
 
         resumen_agenda[nombre_dia] = {
+
             'inicio': agenda.hora_inicio.strftime('%H:%M'),
+
             'fin': agenda.hora_fin.strftime('%H:%M'),
+
             'duracion': agenda.duracion_turno,
+
             'consultorio': agenda.consultorio.numero
                 if agenda.consultorio else '-'
+
         }
 
     return render(request, 'turnos/disponibilidad.html', {
+
         'medico': medico,
+
         'disponibilidad': disponibilidad,
-         'resumen_agenda': resumen_agenda,
+
+        'resumen_agenda': resumen_agenda,
+
         'horarios': horarios_ordenados,
+
         'offset': offset,
+
     })
 
 
