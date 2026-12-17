@@ -1746,21 +1746,27 @@ def detalle_caja(request, caja_id):
         )
         .prefetch_related(
             "detalles",
-            "detalles_medios_pago",
+            "detalles_medios_pago__medio_pago",
         )
         .order_by("-fecha_creacion")
     )
 
-    
+    # ==========================================================
+    # INGRESOS
+    # ==========================================================
 
     ingresos = (
-    movimientos.filter(
-        tipo="INGRESO",
-        estado="ACTIVO"
-    ).aggregate(
-        total=Sum("importe_bruto")
-    )["total"] or 0
-)
+        movimientos.filter(
+            tipo="INGRESO",
+            estado="ACTIVO"
+        ).aggregate(
+            total=Sum("importe_bruto")
+        )["total"] or 0
+    )
+
+    # ==========================================================
+    # EGRESOS
+    # ==========================================================
 
     egresos = (
         movimientos.filter(
@@ -1772,6 +1778,10 @@ def detalle_caja(request, caja_id):
     )
 
     saldo = ingresos - egresos
+
+    # ==========================================================
+    # TOTALES FINANCIEROS
+    # ==========================================================
 
     total_iva = (
         movimientos.filter(
@@ -1805,37 +1815,96 @@ def detalle_caja(request, caja_id):
         )["total"] or 0
     )
 
-    saldo = ingresos - egresos
+    # ==========================================================
+    # RESUMEN DE MEDIOS DE PAGO
+    # ==========================================================
+
+    resumen_medios_pago = {}
+
+    total_medios_pago = 0
+
+    cantidad_medios_pago = 0
+
+    for movimiento in movimientos:
+
+        # Excluir movimientos anulados
+        if movimiento.estado != "ACTIVO":
+            continue
+
+        # Contabilizar solamente ingresos
+        if movimiento.tipo != "INGRESO":
+            continue
+
+        for detalle in movimiento.detalles_medios_pago.all():
+
+            medio_id = detalle.medio_pago_id
+
+            nombre = detalle.medio_pago.nombre
+
+            if medio_id not in resumen_medios_pago:
+
+                resumen_medios_pago[medio_id] = {
+                    "id": medio_id,
+                    "nombre": nombre,
+                    "cantidad": 0,
+                    "importe": 0,
+                    "operaciones": [],
+                }
+
+            resumen_medios_pago[medio_id]["cantidad"] += 1
+
+            resumen_medios_pago[medio_id]["importe"] += (
+                detalle.importe
+            )
+            resumen_medios_pago[medio_id]["operaciones"].append({
+                "movimiento_id": movimiento.id,
+                "fecha": movimiento.fecha_creacion,
+                "paciente": movimiento.paciente,
+                "usuario": movimiento.creado_por,
+                "importe": detalle.importe,
+                "observacion": movimiento.observacion,
+            })
+
+            total_medios_pago += detalle.importe
+
+            cantidad_medios_pago += 1
+
+    # Ordenar de mayor a menor importe
+    resumen_medios_pago = sorted(
+        resumen_medios_pago.values(),
+        key=lambda medio: medio["importe"],
+        reverse=True
+    )
+
+    # ==========================================================
+    # CONTEXTO
+    # ==========================================================
 
     context = {
 
-        'caja': caja,
-        'movimientos': movimientos,
+        "caja": caja,
 
-        'ingresos': ingresos,
-        'egresos': egresos,
-        'saldo': saldo,
+        "movimientos": movimientos,
+
+        "ingresos": ingresos,
+        "egresos": egresos,
+        "saldo": saldo,
+
+        "total_bruto": ingresos,
+        "total_neto": total_neto,
+        "total_iva": total_iva,
+        "total_honorarios": total_honorarios,
+        "total_consultorio": total_consultorio,
+
+        # NUEVO: MEDIOS DE PAGO
+        "resumen_medios_pago": resumen_medios_pago,
+        "total_medios_pago": total_medios_pago,
+        "cantidad_medios_pago": cantidad_medios_pago,
 
     }
 
     return render(
         request,
-        'gerencia/detalle_caja.html',
-        context = {
-
-            "caja": caja,
-
-            "movimientos": movimientos,
-
-            "ingresos": ingresos,
-            "egresos": egresos,
-            "saldo": saldo,
-
-            "total_bruto": ingresos,
-            "total_neto": total_neto,
-            "total_iva": total_iva,
-            "total_honorarios": total_honorarios,
-            "total_consultorio": total_consultorio,
-
-        }
+        "gerencia/detalle_caja.html",
+        context
     )
