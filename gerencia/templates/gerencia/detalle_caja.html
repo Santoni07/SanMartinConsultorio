@@ -287,6 +287,126 @@
         </div>
 
         <!-- ========================================= -->
+        <!-- RESUMEN DE MEDIOS DE PAGO -->
+        <!-- ========================================= -->
+
+        <div class="card shadow mb-4">
+            <div class="card-header bg-dark text-white">
+                <h5 class="mb-0">
+                    <i class="bi bi-credit-card-2-front me-2"></i>
+                    Resumen de Medios de Pago
+                </h5>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small">Ingresos activos de esta caja. Los egresos y movimientos anulados no se incluyen.</p>
+                <div class="row">
+                    {% for medio in resumen_medios_pago %}
+                    <div class="col-xl-3 col-lg-4 col-md-6 mb-3">
+                        <div class="card border-start border-success border-4 h-100">
+                            <div class="card-body text-center">
+                                <div class="text-success mb-2">
+                                    <i class="bi bi-wallet2 fs-3"></i>
+                                </div>
+                                <div class="small fw-bold text-muted">{{ medio.nombre|upper }}</div>
+                                <h3 class="text-success fw-bold mt-2">${{ medio.importe|floatformat:2 }}</h3>
+                                <span class="badge bg-light text-dark border">{{ medio.cantidad }} operaciones</span>
+                                <button type="button"
+                                        class="btn btn-outline-primary btn-sm w-100 mt-3"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#detalleMedio{{ medio.id }}">
+                                    <i class="bi bi-eye me-1"></i> Ver detalle
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    {% empty %}
+                    <div class="col-12">
+                        <div class="alert alert-info mb-0">No existen medios de pago registrados para ingresos activos.</div>
+                    </div>
+                    {% endfor %}
+                </div>
+                <hr>
+                <div class="row align-items-center text-center">
+                    <div class="col-md-6">
+                        <div class="text-muted fw-bold">TOTAL DE OPERACIONES DE PAGO</div>
+                        <h3 class="fw-bold">{{ cantidad_medios_pago }}</h3>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="text-muted fw-bold">TOTAL COBRADO REGISTRADO</div>
+                        <h3 class="text-success fw-bold">${{ total_medios_pago|floatformat:2 }}</h3>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- DETALLE DE OPERACIONES POR MEDIO DE PAGO -->
+        {% for medio in resumen_medios_pago %}
+        <div class="modal fade" id="detalleMedio{{ medio.id }}" tabindex="-1"
+             aria-labelledby="tituloMedio{{ medio.id }}" aria-hidden="true">
+            <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header bg-dark text-white">
+                        <h5 class="modal-title" id="tituloMedio{{ medio.id }}">
+                            <i class="bi bi-wallet2 me-2"></i> Detalle de {{ medio.nombre }}
+                        </h5>
+                        <button type="button" class="btn-close btn-close-white"
+                                data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row text-center mb-4">
+                            <div class="col-6">
+                                <div class="text-muted">Cantidad de operaciones</div>
+                                <h3>{{ medio.cantidad }}</h3>
+                            </div>
+                            <div class="col-6">
+                                <div class="text-muted">Importe total</div>
+                                <h3 class="text-success fw-bold">${{ medio.importe|floatformat:2 }}</h3>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-hover align-middle">
+                                <thead class="table-dark">
+                                    <tr>
+                                        <th>Movimiento</th>
+                                        <th>Fecha y hora</th>
+                                        <th>Paciente</th>
+                                        <th>Usuario</th>
+                                        <th>Observaciones</th>
+                                        <th class="text-end">Importe</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for operacion in medio.operaciones %}
+                                    <tr>
+                                        <td>#{{ operacion.movimiento_id }}</td>
+                                        <td>{{ operacion.fecha|date:"d/m/Y H:i" }}</td>
+                                        <td>{{ operacion.paciente|default:"-" }}</td>
+                                        <td>{{ operacion.usuario.username|default:"-" }}</td>
+                                        <td>{{ operacion.observacion|default:"-" }}</td>
+                                        <td class="text-end fw-bold">${{ operacion.importe|floatformat:2 }}</td>
+                                    </tr>
+                                    {% empty %}
+                                    <tr><td colspan="6" class="text-center text-muted">Sin operaciones disponibles.</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                                <tfoot class="table-light">
+                                    <tr>
+                                        <th colspan="5" class="text-end">TOTAL</th>
+                                        <th class="text-end text-success">${{ medio.importe|floatformat:2 }}</th>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+
+        <!-- ========================================= -->
         <!-- MOVIMIENTOS -->
         <!-- ========================================= -->
 
