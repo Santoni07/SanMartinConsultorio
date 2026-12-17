@@ -683,31 +683,48 @@
                                 </div>
 
 
-                                <div class="modal-footer justify-content-center">
+                               <div class="modal-footer justify-content-center gap-2">
 
-                                    <button
-                                        type="button"
-                                        class="btn btn-outline-secondary"
-                                        data-bs-dismiss="modal"
-                                    >
+    <!-- CANCELAR -->
+    <button
+        type="button"
+        class="btn btn-outline-secondary"
+        data-bs-dismiss="modal"
+    >
 
-                                        Cancelar
+        Cancelar
 
-                                    </button>
+    </button>
 
+    <!-- GUARDAR PACIENTE -->
+    <button
+        type="submit"
+        name="accion"
+        value="guardar"
+        class="btn btn-success px-3"
+    >
 
-                                    <button
-                                        type="submit"
-                                        class="btn btn-success px-4"
-                                    >
+        <i class="fas fa-save me-1"></i>
 
-                                        <i class="fas fa-save me-1"></i>
+        Guardar
 
-                                        Confirmar y Guardar
+    </button>
 
-                                    </button>
+    <!-- GUARDAR Y SELECCIONAR TURNO -->
+    <button
+        type="submit"
+        name="accion"
+        value="guardar_y_turno"
+        class="btn btn-primary px-3"
+    >
 
-                                </div>
+        <i class="fas fa-calendar-plus me-1"></i>
+
+        Guardar y seleccionar turno
+
+    </button>
+
+</div>
 
 
                             </div>
