@@ -304,26 +304,17 @@
                                 </label>
 
                                 <select
-                                    name="tiempo_reservado"
-                                    class="form-select form-select-sm mb-1">
+    name="tiempo_reservado"
+    class="form-select form-select-sm mb-1">
 
-                                    <option value="20" selected>
-                                        20 min
-                                    </option>
+    {% for minutos in turno.opciones_duracion %}
+        <option value="{{ minutos }}"
+                {% if forloop.first %}selected{% endif %}>
+            {{ minutos }} min
+        </option>
+    {% endfor %}
 
-                                    <option value="40">
-                                        40 min
-                                    </option>
-
-                                    <option value="60">
-                                        60 min
-                                    </option>
-
-                                    <option value="80">
-                                        80 min
-                                    </option>
-
-                                </select>
+</select>
                                 <button type="button"
                                         class="btn btn-success btn-sm w-100 btn-confirmar"
                                         data-tipo="turno"
