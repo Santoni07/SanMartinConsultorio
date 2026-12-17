@@ -11,7 +11,8 @@ def obtener_agenda_dia(medico, fecha, centro_medico=None):
 
     excepcion = ExcepcionAgenda.objects.filter(
         medico=medico,
-        fecha=fecha
+        fecha=fecha,
+        centro_medico=centro_medico
     ).first()
 
     # 🔴 CERRADO
@@ -24,13 +25,10 @@ def obtener_agenda_dia(medico, fecha, centro_medico=None):
 
     # 🟢 MODIFICADO
     if excepcion and excepcion.tipo == 'MODIFICADO':
-
         if agenda:
             agenda_modificada = copy.copy(agenda)
-
             agenda_modificada.hora_inicio = excepcion.hora_inicio
             agenda_modificada.hora_fin = excepcion.hora_fin
-
             return agenda_modificada
 
     return agenda

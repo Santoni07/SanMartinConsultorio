@@ -520,8 +520,9 @@ def ver_disponibilidad(request):
 
 
     agendas_medico = AgendaMedico.objects.filter(
-        medico=medico
-    ).order_by('fecha')
+    medico=medico,
+    centro_medico=centro_activo
+).order_by('fecha')
 
     resumen_agenda = OrderedDict()
 
@@ -2838,17 +2839,29 @@ def agenda_rapida(request):
 @login_required
 def lista_excepciones(request):
 
+    # SEDE ACTIVA
+    centro_id = request.session.get('centro_id')
+
     medico_id = request.GET.get('medico_id')
     fecha = request.GET.get('fecha')
 
-    excepciones = ExcepcionAgenda.objects.all()
+    excepciones = ExcepcionAgenda.objects.none()
+
+    if centro_id:
+        excepciones = ExcepcionAgenda.objects.filter(
+            centro_medico_id=centro_id
+        )
 
     if medico_id:
-        excepciones = excepciones.filter(medico_id=medico_id)
+        excepciones = excepciones.filter(
+            medico_id=medico_id
+        )
 
     if fecha:
         fecha_parseada = parse_date(fecha)
-        excepciones = excepciones.filter(fecha=fecha_parseada)
+        excepciones = excepciones.filter(
+            fecha=fecha_parseada
+        )
 
     excepciones = excepciones.order_by('-fecha')[:10]
 
@@ -2856,16 +2869,16 @@ def lista_excepciones(request):
         'excepciones': excepciones,
         'fecha': fecha
     })
-
-
-
 @login_required
 def excepciones_detalle(request):
+
+    # 🔵 SEDE ACTIVA
+    centro_id = request.session.get('centro_id')
 
     medico_id = request.GET.get('medico_id')
     fecha = request.GET.get('fecha')
 
-    if not medico_id or not fecha:
+    if not medico_id or not fecha or not centro_id:
         return redirect('turnos:agenda_rapida')
 
     medico = get_object_or_404(Medico, id=medico_id)
@@ -2874,13 +2887,15 @@ def excepciones_detalle(request):
     turnos = Turnos.objects.filter(
         medico=medico,
         fecha=fecha,
+        centro_medico_id=centro_id,
         estado='CANCELADO'
     ).select_related('paciente')
 
-    # 🟡 SOBRETURNOS (ya eliminados → si querés historial después lo vemos)
+    # 🟡 SOBRETURNOS
     sobreturnos = Sobreturno.objects.filter(
         medico=medico,
-        fecha=fecha
+        fecha=fecha,
+        centro_medico_id=centro_id
     ).select_related('paciente')
 
     pacientes_afectados = []
@@ -2900,7 +2915,7 @@ def excepciones_detalle(request):
     for s in sobreturnos:
         pacientes_afectados.append({
             'nombre': f"{s.paciente.nombre} {s.paciente.apellido}",
-            'dni': t.paciente.dni,
+            'dni': s.paciente.dni,
             'telefono': s.paciente.telefono,
             'email': s.paciente.email,
             'tipo': 'Sobreturno',
@@ -2908,7 +2923,10 @@ def excepciones_detalle(request):
         })
 
     # 🔥 ORDENAR
-    pacientes_afectados = sorted(pacientes_afectados, key=lambda x: x['hora'])
+    pacientes_afectados = sorted(
+        pacientes_afectados,
+        key=lambda x: x['hora']
+    )
 
     return render(request, 'turnos/excepciones_detalle.html', {
         'medico': medico,
