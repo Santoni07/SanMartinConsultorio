@@ -1,0 +1,403 @@
+{% extends 'core/base.html' %}
+{% load static %}
+
+{% block content %}
+
+<div class="container mt-5 mb-5">
+
+    <!-- ========================================== -->
+    <!-- TÍTULO -->
+    <!-- ========================================== -->
+
+    <div class="text-center mb-4">
+
+        <h2 class="fw-bold text-primary">
+
+            <i class="bi bi-pencil-square"></i>
+            Consulta médica
+
+        </h2>
+
+
+    </div>
+
+
+    <!-- ========================================== -->
+    <!-- BOTÓN VOLVER -->
+    <!-- ========================================== -->
+
+    <div class="d-flex justify-content-end mb-4">
+
+        <a href="{% url 'listado_modificar_consultas' paciente.id %}"
+           class="btn btn-primary">
+
+            <i class="bi bi-arrow-left-circle"></i>
+            Volver al listado
+
+        </a>
+
+    </div>
+
+
+    <!-- ========================================== -->
+    <!-- DATOS DEL PACIENTE -->
+    <!-- ========================================== -->
+
+    <div class="card shadow border-0 mb-4">
+
+        <div class="card-header bg-dark text-white
+                    d-flex flex-wrap justify-content-between">
+
+            <strong>
+                {{ paciente.nombre }}
+                {{ paciente.apellido }}
+            </strong>
+
+            <span>
+                DNI: {{ paciente.dni }}
+            </span>
+
+        </div>
+
+        <div class="card-body">
+
+            <div class="row g-3">
+
+                <div class="col-md-4">
+
+                    <strong>Edad:</strong>
+                    {{ paciente.edad }}
+
+                </div>
+
+                <div class="col-md-4">
+
+                    <strong>Obra Social:</strong>
+
+                    {{ paciente.obrasocial.nombre|default:"Sin obra social" }}
+
+                </div>
+
+                <div class="col-md-4">
+
+                    <strong>Médico:</strong>
+                    {{ consulta.medico }}
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ========================================== -->
+    <!-- DATOS ORIGINALES DE LA CONSULTA -->
+    <!-- ========================================== -->
+
+    <div class="card shadow border-0 mb-4">
+
+        <div class="card-header bg-primary text-white">
+
+            <i class="bi bi-calendar-check"></i>
+            Datos de la consulta
+
+        </div>
+
+        <div class="card-body">
+
+            <div class="row g-3">
+
+                <div class="col-md-3">
+
+                    <label class="fw-bold">
+                        Fecha de consulta
+                    </label>
+
+                    <div>
+
+                        {{ consulta.fecha|date:"d/m/Y" }}
+
+                    </div>
+
+                </div>
+
+
+                <div class="col-md-3">
+
+                    <label class="fw-bold">
+                        Hora del turno
+                    </label>
+
+                    <div>
+
+                        {% if consulta.turno %}
+
+                            {{ consulta.turno.hora|time:"H:i" }}
+
+                        {% elif consulta.sobreturno %}
+
+                            {{ consulta.sobreturno.hora|time:"H:i" }}
+
+                        {% else %}
+
+                            Sin turno asociado
+
+                        {% endif %}
+
+                    </div>
+
+                </div>
+
+
+                <
+
+
+                <div class="col-md-3">
+
+                    <label class="fw-bold">
+                        Fecha límite
+                    </label>
+
+                    <div class="text-primary fw-bold">
+
+                        {{ fecha_limite|date:"d/m/Y" }}
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ========================================== -->
+    <!-- FORMULARIO -->
+    <!-- ========================================== -->
+
+    <form method="post" id="formModificarConsulta">
+
+        {% csrf_token %}
+
+        {% if form.errors %}
+
+            <div class="alert alert-danger">
+
+                <strong>
+                    Verifique los datos ingresados.
+                </strong>
+
+                {{ form.non_field_errors }}
+
+            </div>
+
+        {% endif %}
+
+
+        <div class="card shadow border-0 mb-4">
+
+            <div class="card-header bg-dark text-white">
+
+                <i class="bi bi-clipboard2-pulse"></i>
+                Información clínica
+
+            </div>
+
+            <div class="card-body p-4">
+
+
+                <!-- MOTIVO -->
+
+                <div class="mb-4">
+
+                    <label class="form-label fw-bold"
+                           for="{{ form.motivo.id_for_label }}">
+
+                        Motivo de consulta
+
+                    </label>
+
+                    {{ form.motivo }}
+
+                    {% for error in form.motivo.errors %}
+
+                        <div class="text-danger small">
+                            {{ error }}
+                        </div>
+
+                    {% endfor %}
+
+                </div>
+
+
+                <!-- EXAMEN FÍSICO -->
+
+                <div class="mb-4">
+
+                    <label class="form-label fw-bold"
+                           for="{{ form.examen_fisico.id_for_label }}">
+
+                        Examen físico
+
+                    </label>
+
+                    {{ form.examen_fisico }}
+
+                    {% for error in form.examen_fisico.errors %}
+
+                        <div class="text-danger small">
+                            {{ error }}
+                        </div>
+
+                    {% endfor %}
+
+                </div>
+
+
+                <div class="row">
+
+
+                    <!-- DIAGNÓSTICO -->
+
+                    <div class="col-md-6 mb-4">
+
+                        <label class="form-label fw-bold text-primary"
+                               for="{{ form.diagnostico.id_for_label }}">
+
+                            Diagnóstico
+
+                        </label>
+
+                        {{ form.diagnostico }}
+
+                        {% for error in form.diagnostico.errors %}
+
+                            <div class="text-danger small">
+                                {{ error }}
+                            </div>
+
+                        {% endfor %}
+
+                    </div>
+
+
+                    <!-- TRATAMIENTO -->
+
+                    <div class="col-md-6 mb-4">
+
+                        <label class="form-label fw-bold text-success"
+                               for="{{ form.tratamiento.id_for_label }}">
+
+                            Tratamiento
+
+                        </label>
+
+                        {{ form.tratamiento }}
+
+                        {% for error in form.tratamiento.errors %}
+
+                            <div class="text-danger small">
+                                {{ error }}
+                            </div>
+
+                        {% endfor %}
+
+                    </div>
+
+                </div>
+
+
+                <!-- OBSERVACIONES -->
+
+                <div class="mb-3">
+
+                    <label class="form-label fw-bold"
+                           for="{{ form.observaciones.id_for_label }}">
+
+                        Observaciones
+
+                    </label>
+
+                    {{ form.observaciones }}
+
+                    {% for error in form.observaciones.errors %}
+
+                        <div class="text-danger small">
+                            {{ error }}
+                        </div>
+
+                    {% endfor %}
+
+                </div>
+
+            </div>
+
+        </div>
+
+
+
+
+        <!-- ====================================== -->
+        <!-- BOTONES -->
+        <!-- ====================================== -->
+
+        <div class="d-flex justify-content-end
+                    flex-wrap gap-3">
+
+            <a href="{% url 'listado_modificar_consultas' paciente.id %}"
+               class="btn btn-secondary btn-lg">
+
+                <i class="bi bi-x-circle"></i>
+                Cancelar
+
+            </a>
+
+
+            <button type="submit"
+                    class="btn btn-success btn-lg">
+
+                <i class="bi bi-floppy"></i>
+                Guardar 
+
+            </button>
+
+        </div>
+
+    </form>
+
+</div>
+
+
+<style>
+
+    .card {
+        border-radius: 10px;
+        overflow: hidden;
+    }
+
+    .form-control {
+        border-radius: 6px;
+    }
+
+    textarea {
+        resize: vertical;
+    }
+
+    .card-header {
+        font-weight: 600;
+    }
+
+    .btn {
+        border-radius: 6px;
+    }
+
+</style>
+
+
+
+
+{% endblock %}

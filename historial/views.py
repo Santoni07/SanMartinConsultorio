@@ -1,7 +1,7 @@
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, get_object_or_404, redirect
-from .models import HistoriaClinica, ConsultaMedica
-from .forms import ConsultaMedicaForm
+from .models import HistoriaClinica, ConsultaMedica, ModificacionConsultaMedica
+from .forms import ConsultaMedicaForm,  ModificarConsultaMedicaForm
 from paciente.models import Paciente
 from django.db.models import Q
 from estudios.models import Estudio
@@ -10,6 +10,11 @@ from turnos.models import Turnos, Sobreturno
 from django.contrib import messages
 from datetime import date, datetime
 from estudios.forms import EstudioForm
+from datetime import timedelta
+from django.utils import timezone
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+
 
 @login_required
 def ver_historia_clinica(request, paciente_id):
@@ -248,44 +253,141 @@ def buscar_paciente_consulta(request):
     )
 
 @login_required
+@transaction.atomic
 def cargar_consulta_paciente(request, turno_id):
+
+    # ==================================================
+    # BUSCAR TURNO O SOBRETURNO
+    # ==================================================
 
     turno = Turnos.objects.filter(id=turno_id).first()
     es_sobreturno = False
 
     if not turno:
-        turno = Sobreturno.objects.filter(id=turno_id).first()
+
+        turno = Sobreturno.objects.filter(
+            id=turno_id
+        ).first()
+
         es_sobreturno = True
 
     if not turno:
-        messages.error(request, "El turno no existe.")
+
+        messages.error(
+            request,
+            "El turno no existe."
+        )
+
         return redirect('buscar_paciente_consulta')
 
     paciente = turno.paciente
+
+    # ==================================================
+    # OBTENER HISTORIA CLÍNICA
+    # ==================================================
 
     historia, _ = HistoriaClinica.objects.get_or_create(
         paciente=paciente
     )
 
-    consultas = historia.consultas.order_by('-fecha')
+    # ==================================================
+    # BLOQUEO DE HISTORIA CLÍNICA
+    # Evitar modificaciones simultáneas
+    # ==================================================
 
-    hoy = date.today()
+    if request.method == 'POST':
+
+        historia = HistoriaClinica.objects.select_for_update().get(
+            id=historia.id
+        )
+
+        turno.refresh_from_db()
+
+    consultas = historia.consultas.order_by(
+        '-fecha',
+        '-id'
+    )
+
+    hoy = timezone.localdate()
+
+    # ==================================================
+    # VALIDAR FECHA DEL TURNO
+    # ==================================================
 
     if turno.fecha != hoy:
+
         messages.error(
             request,
             "Este turno no corresponde al día de hoy."
         )
+
         return redirect('buscar_paciente_consulta')
 
-    consulta_existente = getattr(turno, 'consulta', None)
+    # ==================================================
+    # BUSCAR CONSULTA EXISTENTE
+    # ==================================================
+
+    consulta_existente = getattr(
+        turno,
+        'consulta',
+        None
+    )
+
+    # ==================================================
+    # NUEVO - PROTEGER CONSULTAS EXISTENTES
+    # ==================================================
+
+    if request.method == 'POST':
+
+        medico = getattr(
+            request.user,
+            'medico',
+            None
+        )
+
+        if not medico:
+
+            raise PermissionDenied
+
+        if consulta_existente:
+
+            # VALIDAR MÉDICO RESPONSABLE
+
+            if consulta_existente.medico_id != medico.id:
+
+                raise PermissionDenied
+
+            # IMPEDIR MODIFICACIÓN DE CONSULTAS FINALIZADAS
+
+            if consulta_existente.estado == 'FINALIZADA':
+
+                messages.warning(
+                    request,
+                    'La consulta ya fue finalizada. '
+                    'Utilice la opción Modificación de consultas.'
+                )
+
+                return redirect(
+                    'listado_modificar_consultas',
+                    paciente_id=paciente.id
+                )
+
+    # ==================================================
+    # VALIDAR ESTADO DEL TURNO
+    # ==================================================
 
     if turno.estado != 'PENDIENTE' and not consulta_existente:
+
         messages.warning(
             request,
             "Este turno ya fue cerrado."
         )
+
         return redirect('buscar_paciente_consulta')
+
+    # ==================================================
+    # PROCESAR FORMULARIO
+    # ==================================================
 
     if request.method == 'POST':
 
@@ -293,19 +395,44 @@ def cargar_consulta_paciente(request, turno_id):
             request.POST,
             instance=consulta_existente
         )
-        
-        if "guardar_parcial" in request.POST:
+
+        guardar_parcial = "guardar_parcial" in request.POST
+        finalizar_consulta = "finalizar_consulta" in request.POST
+
+        # VALIDAR ACCIÓN SOLICITADA
+
+        if guardar_parcial == finalizar_consulta:
+
+            messages.error(
+                request,
+                'La acción solicitada no es válida.'
+            )
+
+            return redirect(
+                'cargar_consulta_paciente',
+                turno_id=turno.id
+            )
+
+        # ==================================================
+        # GUARDADO PARCIAL
+        # ==================================================
+
+        if guardar_parcial:
+
             form.fields["diagnostico"].required = False
             form.fields["tratamiento"].required = False
-            
-        if not form.is_valid():
-            print(form.errors)
+
+        # ==================================================
+        # VALIDAR FORMULARIO
+        # ==================================================
 
         if form.is_valid():
-            
-            
 
             consulta = form.save(commit=False)
+
+            # ==============================================
+            # ACTUALIZAR ANTECEDENTES MÉDICOS
+            # ==============================================
 
             historia.antecedentes_patologicos = request.POST.get(
                 'antecedentes_patologicos'
@@ -329,18 +456,34 @@ def cargar_consulta_paciente(request, turno_id):
 
             historia.save()
 
+            # ==============================================
+            # DATOS DE LA CONSULTA
+            # ==============================================
+
             consulta.historia_clinica = historia
-            consulta.medico = request.user.medico
+            consulta.medico = medico
             consulta.fecha = turno.fecha
 
+            # ==============================================
+            # ASOCIAR TURNO O SOBRETURNO
+            # ==============================================
+
             if es_sobreturno:
+
                 consulta.sobreturno = turno
+
             else:
+
                 consulta.turno = turno
 
-            if "guardar_parcial" in request.POST:
+            # ==============================================
+            # GUARDAR CONSULTA COMO BORRADOR
+            # ==============================================
+
+            if guardar_parcial:
 
                 consulta.estado = 'BORRADOR'
+
                 consulta.save()
 
                 messages.success(
@@ -348,12 +491,18 @@ def cargar_consulta_paciente(request, turno_id):
                     "CONSULTA_GUARDADA"
                 )
 
-            elif "finalizar_consulta" in request.POST:
+            # ==============================================
+            # FINALIZAR CONSULTA
+            # ==============================================
+
+            elif finalizar_consulta:
 
                 consulta.estado = 'FINALIZADA'
+
                 consulta.save()
 
                 turno.estado = 'ATENDIDO'
+
                 turno.save()
 
                 messages.success(
@@ -361,15 +510,21 @@ def cargar_consulta_paciente(request, turno_id):
                     "CONSULTA_FINALIZADA"
                 )
 
-                return redirect(
-                    'cargar_consulta_paciente',
-                    turno_id=turno.id
-                )
-
             return redirect(
                 'cargar_consulta_paciente',
                 turno_id=turno.id
             )
+
+        else:
+
+            messages.error(
+                request,
+                'Verifique los datos ingresados en la consulta.'
+            )
+
+    # ==================================================
+    # CARGAR FORMULARIO - GET
+    # ==================================================
 
     else:
 
@@ -388,34 +543,64 @@ def cargar_consulta_paciente(request, turno_id):
             form = ConsultaMedicaForm(
                 instance=consulta_nueva
             )
-    
-    
-    if consulta_existente and consulta_existente.estado == 'FINALIZADA':
+
+    # ==================================================
+    # BLOQUEAR CAMPOS DE CONSULTAS FINALIZADAS
+    # ==================================================
+
+    if (
+        consulta_existente
+        and consulta_existente.estado == 'FINALIZADA'
+    ):
 
         for field in form.fields.values():
+
             field.disabled = True
+
+    # ==================================================
+    # FORMULARIO DE ESTUDIOS
+    # ==================================================
+
     estudio_form = EstudioForm(
         paciente=paciente
     )
-    estudios = paciente.estudios.all().order_by('-fecha')
+
+    estudios = paciente.estudios.all().order_by(
+        '-fecha'
+    )
+
+    # ==================================================
+    # RECUPERAR MODAL
+    # ==================================================
+
     modal = request.session.pop(
-    'mostrar_modal',
-    None
-)
-    return render(request, 'historial/cargar_consulta.html', {
-        'form': form,
-        'historia': historia,
-         'modal': modal,
-        'estudios': estudios,
-        'paciente': paciente,
-        'turno': turno,
-        'consultas': consultas,
-        'consulta': consulta_existente,
-        'estudio_form': estudio_form,
-        'es_sobreturno': es_sobreturno
-    })
-    
-    
+        'mostrar_modal',
+        None
+    )
+
+    # ==================================================
+    # RENDER
+    # ==================================================
+
+    return render(
+        request,
+        'historial/cargar_consulta.html',
+        {
+            'form': form,
+            'historia': historia,
+            'modal': modal,
+            'estudios': estudios,
+            'paciente': paciente,
+            'turno': turno,
+            'consultas': consultas,
+            'consulta': consulta_existente,
+            'estudio_form': estudio_form,
+            'es_sobreturno': es_sobreturno,
+        }
+    )
+
+
+   
 @login_required
 def buscar_historia_por_dni(request):
 
@@ -720,4 +905,440 @@ def buscar_antecedentes_por_dni(request):
             "mensaje": mensaje,
             "dni": dni,
         },
+    )
+    
+def motivo_bloqueo_consulta(consulta, medico, ultima_consulta_id):
+
+        if consulta.estado != 'FINALIZADA':
+            return 'Consulta no finalizada'
+
+        if consulta.id != ultima_consulta_id:
+            return 'No es la última consulta'
+
+        if not medico or consulta.medico_id != medico.id:
+            return 'Consulta realizada por otro médico'
+
+        dias_transcurridos = (
+            timezone.localdate() - consulta.fecha
+        ).days
+
+        if not 0 <= dias_transcurridos <= 30:
+            return 'Fuera del plazo de 30 días'
+
+        return
+
+
+@login_required
+def listado_modificar_consultas(request, paciente_id):
+
+    medico = getattr(request.user, 'medico', None)
+
+    if not medico:
+        raise PermissionDenied
+
+    paciente = get_object_or_404(
+        Paciente,
+        id=paciente_id
+    )
+
+    historia = HistoriaClinica.objects.filter(
+        paciente=paciente
+    ).first()
+
+    consultas = []
+    hoy = timezone.localdate()
+
+    if historia:
+
+        consultas = list(
+            historia.consultas.select_related(
+                'medico',
+                'turno',
+                'sobreturno'
+            ).order_by(
+                '-fecha',
+                '-id'
+            )
+        )
+
+        # ==========================================
+        # IDENTIFICAR ÚLTIMA CONSULTA FINALIZADA
+        # ==========================================
+
+        ultima_consulta_id = next(
+            (
+                consulta.id
+                for consulta in consultas
+                if consulta.estado == 'FINALIZADA'
+            ),
+            None
+        )
+
+        for consulta in consultas:
+
+            # ======================================
+            # PLAZO DE MODIFICACIÓN
+            # ======================================
+
+            consulta.dias_transcurridos = (
+                hoy - consulta.fecha
+            ).days
+
+            consulta.fecha_limite = (
+                consulta.fecha + timedelta(days=30)
+            )
+
+            # ======================================
+            # TURNO O SOBRETURNO
+            # ======================================
+
+            if consulta.turno_id:
+
+                consulta.hora_turno = consulta.turno.hora
+                consulta.tipo_turno = 'Turno'
+
+            elif consulta.sobreturno_id:
+
+                consulta.hora_turno = consulta.sobreturno.hora
+                consulta.tipo_turno = 'Sobreturno'
+
+            else:
+
+                consulta.hora_turno = None
+                consulta.tipo_turno = 'Sin turno'
+
+            # ======================================
+            # VALIDAR MODIFICACIÓN
+            # ======================================
+
+            consulta.motivo_bloqueo = motivo_bloqueo_consulta(
+                consulta,
+                medico,
+                ultima_consulta_id
+            )
+
+            consulta.puede_editar = (
+                not consulta.motivo_bloqueo
+            )
+
+        # ==========================================
+        # FILTRAR CONSULTAS HABILITADAS
+        # ==========================================
+
+        consultas = [
+            consulta
+            for consulta in consultas
+            if consulta.puede_editar
+        ]
+
+    return render(
+        request,
+        'historial/listado_modificar_consultas.html',
+        {
+            'paciente': paciente,
+            'historia': historia,
+            'consultas': consultas,
+            'hoy': hoy,
+            'consulta_modificada_ok': request.session.pop(
+                'consulta_modificada_ok',
+                False
+            ),
+        }
+    )
+
+
+
+
+from django import forms
+from .models import ConsultaMedica
+
+
+@login_required
+@transaction.atomic
+def modificar_consulta(request, consulta_id):
+
+    # ==========================================
+    # VALIDAR USUARIO MÉDICO
+    # ==========================================
+
+    medico = getattr(request.user, 'medico', None)
+
+    if not medico:
+        raise PermissionDenied
+
+    # ==========================================
+    # OBTENER CONSULTA E HISTORIA CLÍNICA
+    # ==========================================
+
+    consulta = get_object_or_404(
+        ConsultaMedica,
+        id=consulta_id
+    )
+
+    historia = HistoriaClinica.objects.select_for_update().get(
+        id=consulta.historia_clinica_id
+    )
+
+    consulta = get_object_or_404(
+        ConsultaMedica.objects.select_for_update(),
+        id=consulta_id,
+        historia_clinica=historia
+    )
+
+    paciente = historia.paciente
+
+    # ==========================================
+    # BUSCAR ÚLTIMA CONSULTA FINALIZADA
+    # ==========================================
+
+    ultima_consulta_id = historia.consultas.filter(
+        estado='FINALIZADA'
+    ).order_by(
+        '-fecha',
+        '-id'
+    ).values_list(
+        'id',
+        flat=True
+    ).first()
+
+    # ==========================================
+    # VALIDAR PERMISO DE MODIFICACIÓN
+    # ==========================================
+
+    motivo_bloqueo = motivo_bloqueo_consulta(
+        consulta,
+        medico,
+        ultima_consulta_id
+    )
+
+    if motivo_bloqueo:
+
+        messages.error(
+            request,
+            motivo_bloqueo
+        )
+
+        return redirect(
+            'listado_modificar_consultas',
+            paciente_id=paciente.id
+        )
+
+    # ==========================================
+    # CAMPOS AUTORIZADOS
+    # ==========================================
+
+    campos_editables = [
+        'motivo',
+        'examen_fisico',
+        'diagnostico',
+        'tratamiento',
+        'observaciones',
+    ]
+
+    # ==========================================
+    # GUARDAR MODIFICACIÓN
+    # ==========================================
+
+    if request.method == 'POST':
+
+        datos_anteriores = {
+            campo: getattr(consulta, campo)
+            for campo in campos_editables
+        }
+
+        form = ModificarConsultaMedicaForm(
+            request.POST,
+            instance=consulta
+        )
+
+        if form.is_valid():
+
+            consulta_modificada = form.save(
+                commit=False
+            )
+
+            datos_modificados = {
+                campo: getattr(consulta_modificada, campo)
+                for campo in campos_editables
+            }
+
+            # ==================================
+            # VERIFICAR QUE EXISTAN CAMBIOS
+            # ==================================
+
+            if datos_anteriores == datos_modificados:
+
+                messages.info(
+                    request,
+                    'No se realizaron modificaciones.'
+                )
+
+                return redirect(
+                    'listado_modificar_consultas',
+                    paciente_id=paciente.id
+                )
+
+            # ==================================
+            # ACTUALIZAR SOLO CAMPOS CLÍNICOS
+            # ==================================
+
+            consulta_modificada.save(
+                update_fields=campos_editables
+            )
+
+            # ==================================
+            # REGISTRAR MODIFICACIÓN INTERNA
+            # ==================================
+
+            ModificacionConsultaMedica.objects.create(
+                consulta=consulta_modificada,
+                usuario=request.user,
+                motivo_modificacion='Edición de consulta médica',
+                datos_anteriores=datos_anteriores,
+                datos_modificados=datos_modificados
+            )
+
+            request.session['consulta_modificada_ok'] = True
+
+            return redirect(
+                'listado_modificar_consultas',
+                paciente_id=paciente.id
+            )
+
+    else:
+
+        form = ModificarConsultaMedicaForm(
+            instance=consulta
+        )
+
+    # ==========================================
+    # CALCULAR PLAZO DISPONIBLE
+    # ==========================================
+
+    hoy = timezone.localdate()
+
+    fecha_limite = consulta.fecha + timedelta(
+        days=30
+    )
+
+    dias_restantes = (
+        fecha_limite - hoy
+    ).days
+
+    # ==========================================
+    # RENDER
+    # ==========================================
+
+    return render(
+        request,
+        'historial/modificar_consulta.html',
+        {
+            'form': form,
+            'consulta': consulta,
+            'paciente': paciente,
+            'historia': historia,
+            'fecha_limite': fecha_limite,
+            'dias_restantes': dias_restantes,
+        }
+    )
+    
+
+from .pdf import generar_historia_clinica_pdf
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.http import FileResponse, HttpResponseBadRequest
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
+
+
+@login_required
+@require_GET
+@never_cache
+def imprimir_historia_clinica(request, paciente_id):
+
+    # Solo usuarios médicos.
+    if not getattr(request.user, "medico", None):
+        raise PermissionDenied
+
+    paciente = get_object_or_404(
+        Paciente,
+        id=paciente_id
+    )
+
+    historia = HistoriaClinica.objects.filter(
+        paciente=paciente
+    ).first()
+
+    mes = request.GET.get("mes") or None
+    anio = request.GET.get("anio") or None
+
+    try:
+
+        mes = int(mes) if mes else None
+        anio = int(anio) if anio else None
+
+        if mes is not None and not 1 <= mes <= 12:
+            raise ValueError
+
+        if anio is not None and not 1 <= anio <= 9999:
+            raise ValueError
+
+    except (ValueError, TypeError):
+
+        return HttpResponseBadRequest("Período inválido.")
+
+    consultas = ConsultaMedica.objects.filter(
+        historia_clinica__paciente=paciente,
+        estado="FINALIZADA"
+    ).select_related(
+        "medico"
+    ).prefetch_related(
+        "estudios"
+    )
+
+    estudios_generales = Estudio.objects.filter(
+        paciente=paciente,
+        consulta__isnull=True
+    )
+
+    if mes:
+
+        consultas = consultas.filter(
+            fecha__month=mes
+        )
+
+        estudios_generales = estudios_generales.filter(
+            fecha__month=mes
+        )
+
+    if anio:
+
+        consultas = consultas.filter(
+            fecha__year=anio
+        )
+
+        estudios_generales = estudios_generales.filter(
+            fecha__year=anio
+        )
+
+    consultas = consultas.order_by("-fecha", "-id")
+
+    estudios_generales = estudios_generales.order_by(
+        "-fecha", "-id"
+    )
+
+    buffer = generar_historia_clinica_pdf(
+        paciente=paciente,
+        historia=historia,
+        consultas=consultas,
+        estudios_generales=estudios_generales,
+        mes=mes,
+        anio=anio
+    )
+
+    return FileResponse(
+        buffer,
+        as_attachment=False,
+        filename=f"Historia_Clinica_{paciente.id}.pdf",
+        content_type="application/pdf"
     )

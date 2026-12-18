@@ -1,5 +1,5 @@
 from django.db import models
-
+from django.conf import settings
 from django.db import models
 from paciente.models import Paciente
 from medicos.models import Medico
@@ -120,3 +120,43 @@ class ConsultaMedica(models.Model):
             return f"Consulta Sobreturno - {paciente} - {self.fecha}"
 
         return f"Consulta de {paciente} el {self.fecha}"
+    
+
+class ModificacionConsultaMedica(models.Model):
+
+    consulta = models.ForeignKey(
+        ConsultaMedica,
+        on_delete=models.PROTECT,
+        related_name='modificaciones'
+    )
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True
+    )
+
+    fecha_modificacion = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    motivo_modificacion = models.TextField()
+
+    datos_anteriores = models.JSONField()
+
+    datos_modificados = models.JSONField()
+
+    class Meta:
+
+        ordering = ['-fecha_modificacion']
+
+        verbose_name = 'Modificación de consulta médica'
+
+        verbose_name_plural = 'Modificaciones de consultas médicas'
+
+    def __str__(self):
+
+        return (
+            f"Modificación consulta #{self.consulta_id} "
+            f"- {self.fecha_modificacion}"
+        )

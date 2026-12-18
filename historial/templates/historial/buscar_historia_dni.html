@@ -161,8 +161,30 @@
         <!-- BOTÓN VOLVER SOLO SI HAY PACIENTE -->
         {% if paciente %}
 
-        <div class="col-md-4 text-end">
+        <div class="col-md-4 d-flex flex-wrap
+                    justify-content-md-end align-items-center gap-2">
 
+            {% if request.user.is_authenticated and request.user.medico %}
+
+    <a href="{% url 'listado_modificar_consultas' paciente.id %}"
+       class="btn btn-success btn-lg">
+
+        <i class="bi bi-pencil-square"></i>
+        Editar
+
+    </a>
+
+    <a href="{% url 'imprimir_historia_clinica' paciente.id %}?mes={{ mes|default_if_none:'' }}&amp;anio={{ anio|default_if_none:'' }}"
+       class="btn btn-danger btn-lg"
+       target="_blank"
+       rel="noopener">
+
+        <i class="bi bi-file-earmark-pdf"></i>
+        PDF
+
+    </a>
+
+{% endif %}
             {% if request.user.is_staff or request.user.is_superuser %}
 
                 <a href="{% url 'core:IndexAdmin' %}"
