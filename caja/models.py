@@ -1632,3 +1632,41 @@ class ExtraCoseguro(models.Model):
             return "DISPONIBLE_PARA_RETENER"
 
         return "PENDIENTE_COBRO_OBRA_SOCIAL"
+
+
+
+class ConceptoFacturacionSede(models.Model):
+
+    concepto_facturacion = models.ForeignKey(
+        ConceptoFacturacion,
+        on_delete=models.PROTECT,
+        related_name="sedes_habilitadas",
+        verbose_name="Concepto de facturación"
+    )
+
+    centro_medico = models.ForeignKey(
+        CentroMedico,
+        on_delete=models.PROTECT,
+        related_name="conceptos_facturacion",
+        verbose_name="Centro médico"
+    )
+
+    class Meta:
+        verbose_name = "Concepto de Facturación por Sede"
+        verbose_name_plural = "Conceptos de Facturación por Sede"
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "concepto_facturacion",
+                    "centro_medico"
+                ],
+                name="concepto_facturacion_sede_unico"
+            )
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.concepto_facturacion} - "
+            f"{self.centro_medico}"
+        )

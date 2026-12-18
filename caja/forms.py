@@ -7,12 +7,36 @@ from .models import (
     MovimientoCaja,
     MedioPago,
     ConceptoFacturacion,
+
+    ConceptoFacturacionSede,
     DetalleMovimientoCaja,
     ExtraCoseguro,
 )
 from turnos.models import Turnos
+from django.db.models import Q
+from core.models import CentroMedico
+def conceptos_disponibles_por_sede(centro_medico):
 
+    conceptos = ConceptoFacturacion.objects.filter(
+        activo=True
+    )
 
+    if centro_medico:
+        conceptos = conceptos.filter(
+            Q(sedes_habilitadas__isnull=True) |
+            Q(sedes_habilitadas__centro_medico=centro_medico)
+        )
+    else:
+        conceptos = conceptos.filter(
+            sedes_habilitadas__isnull=True
+        )
+
+    return (
+        conceptos
+        .select_related("nomenclador")
+        .distinct()
+        .order_by("nomenclador__descripcion")
+    )
 class AperturaCajaForm(forms.ModelForm):
     class Meta:
         model = CajaDiaria
@@ -176,12 +200,9 @@ class MovimientoCajaForm(forms.ModelForm):
             MovimientoCaja.TIPOS_EGRESO_DEPILACION
         )
 
-        conceptos = (
-            ConceptoFacturacion.objects
-            .filter(activo=True)
-            .select_related("nomenclador")
-            .order_by("nomenclador__descripcion")
-        )
+        conceptos = conceptos_disponibles_por_sede(
+                centro_medico
+            )
 
         self.fields[
             'concepto_facturacion'
@@ -432,11 +453,7 @@ class CobroConsultaForm(forms.ModelForm):
         # ==========================================
 
         self.fields['concepto_facturacion'].queryset = (
-            ConceptoFacturacion.objects.filter(
-                activo=True
-            )
-            .select_related('nomenclador')
-            .order_by('nomenclador__descripcion')
+            conceptos_disponibles_por_sede(centro_medico)
         )
 
         self.fields['concepto_facturacion'].empty_label = (
@@ -516,6 +533,46 @@ class CerrarCajaForm(forms.ModelForm):
 
 
 class ConceptoFacturacionForm(forms.ModelForm):
+
+
+    sedes = forms.ModelMultipleChoiceField(
+        queryset=CentroMedico.objects.filter(
+            activo=True
+        ).order_by("nombre"),
+        required=False,
+        widget=forms.CheckboxSelectMultiple(
+            attrs={
+                "class": "form-check-input"
+            }
+        ),
+        label="Sedes habilitadas",
+        help_text=(
+            "Si no selecciona ninguna sede, "
+            "el concepto estará disponible en todas."
+        )
+    )
+
+    def __init__(self, *args, **kwargs):
+
+        super().__init__(*args, **kwargs)
+
+        if self.instance.pk:
+
+            sedes_asignadas = (
+                self.instance.sedes_habilitadas
+                .values_list("centro_medico_id", flat=True)
+            )
+
+            self.fields["sedes"].queryset = (
+                CentroMedico.objects.filter(
+                    Q(activo=True) |
+                    Q(pk__in=sedes_asignadas)
+                ).order_by("nombre")
+            )
+
+            self.fields["sedes"].initial = list(
+                sedes_asignadas
+            )
 
     class Meta:
         model = ConceptoFacturacion

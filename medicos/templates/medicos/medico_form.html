@@ -8,24 +8,21 @@
 <div class="container mt-5">
 
     <!-- TÍTULO -->
+
     <div class="text-center mb-4">
 
         <h2 class="fw-bold text-primary">
-
             <i class="bi bi-person-badge-fill"></i>
             Nuevo Profesional
-
         </h2>
 
         <p class="text-muted">
-
             Complete los datos del profesional
-
         </p>
 
     </div>
 
-    <div class="card shadow border-0">
+    <div class="card profesional-card shadow border-0">
 
         <div class="card-body p-4">
 
@@ -36,10 +33,8 @@
             <div class="alert alert-danger">
 
                 <h5>
-
                     <i class="bi bi-exclamation-triangle-fill"></i>
                     Debe corregir los siguientes errores
-
                 </h5>
 
                 <hr>
@@ -51,13 +46,8 @@
                         {% for error in field.errors %}
 
                             <li>
-
-                                <strong>
-                                    {{ field.label }}
-                                </strong>
-
-                                : {{ error }}
-
+                                <strong>{{ field.label }}</strong>:
+                                {{ error }}
                             </li>
 
                         {% endfor %}
@@ -86,7 +76,8 @@
 
                     <div class="col-md-6 mb-3">
 
-                        <label class="form-label fw-bold">
+                        <label class="form-label fw-bold"
+                               for="{{ form.nombre.id_for_label }}">
 
                             Nombre
                             <span class="text-danger">*</span>
@@ -101,7 +92,8 @@
 
                     <div class="col-md-6 mb-3">
 
-                        <label class="form-label fw-bold">
+                        <label class="form-label fw-bold"
+                               for="{{ form.apellido.id_for_label }}">
 
                             Apellido
                             <span class="text-danger">*</span>
@@ -112,11 +104,12 @@
 
                     </div>
 
-                    <!-- MATRICULA -->
+                    <!-- MATRÍCULA -->
 
                     <div class="col-md-6 mb-3">
 
-                        <label class="form-label fw-bold">
+                        <label class="form-label fw-bold"
+                               for="{{ form.matricula.id_for_label }}">
 
                             Matrícula
                             <span class="text-danger">*</span>
@@ -131,7 +124,8 @@
 
                     <div class="col-md-6 mb-3">
 
-                        <label class="form-label fw-bold">
+                        <label class="form-label fw-bold"
+                               for="{{ form.email.id_for_label }}">
 
                             Email
                             <span class="text-danger">*</span>
@@ -142,11 +136,12 @@
 
                     </div>
 
-                    <!-- TELEFONO -->
+                    <!-- TELÉFONO -->
 
                     <div class="col-md-6 mb-3">
 
-                        <label class="form-label fw-bold">
+                        <label class="form-label fw-bold"
+                               for="{{ form.telefono.id_for_label }}">
 
                             Teléfono
                             <span class="text-danger">*</span>
@@ -168,11 +163,45 @@
 
                         </label>
 
-                        <div class="border rounded p-3 bg-light">
+                        <small class="text-muted d-block mb-2">
+                            Seleccione una o más especialidades
+                            correspondientes al profesional.
+                        </small>
 
-                            {{ form.especialidad }}
+                        <div class="especialidades-container"
+                             role="group"
+                             aria-label="Especialidades">
+
+                            {% for checkbox in form.especialidad %}
+
+                                <label class="especialidad-item"
+                                       for="{{ checkbox.id_for_label }}">
+
+                                    {{ checkbox.tag }}
+
+                                    <span>
+                                        {{ checkbox.choice_label }}
+                                    </span>
+
+                                </label>
+
+                            {% empty %}
+
+                                <p class="text-muted mb-0">
+                                    No hay especialidades disponibles.
+                                </p>
+
+                            {% endfor %}
 
                         </div>
+
+                        {% for error in form.especialidad.errors %}
+
+                            <div class="text-danger mt-2">
+                                {{ error }}
+                            </div>
+
+                        {% endfor %}
 
                     </div>
 
@@ -180,7 +209,8 @@
 
                     <div class="col-md-12 mb-3">
 
-                        <label class="form-label fw-bold">
+                        <label class="form-label fw-bold"
+                               for="{{ form.img.id_for_label }}">
 
                             Foto Profesional
 
@@ -190,25 +220,22 @@
 
                         <small class="text-muted d-block mt-2">
 
-                            Formatos permitidos:
-                            JPG, PNG, WEBP
+                            Formatos permitidos: JPG, PNG, WEBP
 
                         </small>
 
                     </div>
 
-                    <!-- PREVIEW -->
+                    <!-- PREVISUALIZACIÓN -->
 
                     <div class="col-md-12 mb-3 text-center">
 
                         <img
                             id="preview"
                             src="#"
-                            class="img-thumbnail"
-                            style="
-                                display:none;
-                                max-height:220px;
-                            "
+                            alt="Vista previa del profesional"
+                            class="img-thumbnail mx-auto"
+                            style="display: none; max-height: 220px;"
                         >
 
                     </div>
@@ -217,7 +244,8 @@
 
                 <!-- BOTONES -->
 
-                <div class="d-flex justify-content-between mt-4">
+                <div class="profesional-botones d-flex
+                            justify-content-between mt-4 gap-3">
 
                     <a href="{% url 'core:IndexAdmin' %}"
                        class="btn btn-primary btn-lg">
@@ -240,11 +268,13 @@
 
                 </div>
 
-                <!-- MODAL -->
+                <!-- MODAL DE CONFIRMACIÓN -->
 
                 <div class="modal fade"
                      id="confirmarModal"
-                     tabindex="-1">
+                     tabindex="-1"
+                     aria-labelledby="confirmarModalLabel"
+                     aria-hidden="true">
 
                     <div class="modal-dialog modal-dialog-centered">
 
@@ -252,7 +282,8 @@
 
                             <div class="modal-header bg-success text-white">
 
-                                <h5 class="modal-title">
+                                <h5 class="modal-title"
+                                    id="confirmarModalLabel">
 
                                     Confirmar Registro
 
@@ -261,7 +292,8 @@
                                 <button
                                     type="button"
                                     class="btn-close btn-close-white"
-                                    data-bs-dismiss="modal">
+                                    data-bs-dismiss="modal"
+                                    aria-label="Cerrar">
                                 </button>
 
                             </div>
@@ -270,7 +302,8 @@
 
                                 <p class="fs-5">
 
-                                    ¿Está seguro que desea guardar este profesional?
+                                    ¿Está seguro que desea guardar
+                                    este profesional?
 
                                 </p>
 
@@ -319,29 +352,170 @@
 
 <style>
 
-.card {
+/* TARJETA PRINCIPAL */
 
-    border-left: 6px solid #0d6efd;
-
+.profesional-card {
+    border-left: 6px solid #0d6efd !important;
+    border-radius: 10px;
 }
 
-.card:hover {
-
-    box-shadow: 0 12px 25px rgba(0,0,0,0.1);
-
+.profesional-card:hover {
+    box-shadow: 0 12px 25px rgba(0, 0, 0, 0.1);
     transition: .2s ease;
-
 }
 
-.form-label {
-
+.profesional-card .form-label {
     margin-bottom: .3rem;
-
 }
+
+/* CONTENEDOR DE ESPECIALIDADES */
+
+.especialidades-container {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+    max-height: 320px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 15px;
+    background-color: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    box-sizing: border-box;
+}
+
+/* TARJETA INDIVIDUAL DE ESPECIALIDAD */
+
+.especialidad-item {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    min-width: 0;
+    min-height: 48px;
+    padding: 10px 12px;
+    margin: 0;
+    background-color: #ffffff;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: all .2s ease;
+}
+
+.especialidad-item:hover {
+    background-color: #e7f1ff;
+    border-color: #86b7fe;
+}
+
+/* CHECKBOX */
+
+.especialidad-item input[type="checkbox"] {
+    appearance: auto !important;
+    -webkit-appearance: auto !important;
+    position: static !important;
+    display: inline-block !important;
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
+    max-width: 18px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    float: none !important;
+    flex-shrink: 0;
+    accent-color: #0d6efd;
+    cursor: pointer;
+    box-shadow: none;
+    background-image: none !important;
+}
+
+/* TEXTO DE ESPECIALIDADES */
+
+.especialidad-item span {
+    font-size: 14px;
+    line-height: 1.4;
+    font-weight: 500;
+    color: #212529;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* ESPECIALIDAD SELECCIONADA */
+
+.especialidad-item:has(input:checked) {
+    background-color: #e7f1ff;
+    border-color: #0d6efd;
+}
+
+.especialidad-item:has(input:checked) span {
+    color: #0d6efd;
+    font-weight: 600;
+}
+
+/* BARRA DE DESPLAZAMIENTO */
+
+.especialidades-container::-webkit-scrollbar {
+    width: 7px;
+}
+
+.especialidades-container::-webkit-scrollbar-track {
+    background: #e9ecef;
+    border-radius: 10px;
+}
+
+.especialidades-container::-webkit-scrollbar-thumb {
+    background: #adb5bd;
+    border-radius: 10px;
+}
+
+.especialidades-container::-webkit-scrollbar-thumb:hover {
+    background: #6c757d;
+}
+
+/* PREVISUALIZACIÓN DE FOTO */
 
 #preview {
-
     border-radius: 10px;
+    max-width: 100%;
+    object-fit: contain;
+}
+
+/* TABLET */
+
+@media (max-width: 991px) {
+
+    .especialidades-container {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+}
+
+/* CELULAR */
+
+@media (max-width: 576px) {
+
+    .especialidades-container {
+        grid-template-columns: 1fr;
+        max-height: 300px;
+        padding: 10px;
+    }
+
+    .especialidad-item {
+        min-height: 45px;
+    }
+
+    .profesional-card .card-body {
+        padding: 15px !important;
+    }
+
+    .profesional-botones {
+        flex-direction: column;
+    }
+
+    .profesional-botones .btn {
+        width: 100%;
+    }
 
 }
 
@@ -352,22 +526,34 @@
 document.addEventListener('DOMContentLoaded', function() {
 
     const input = document.getElementById('id_img');
-
     const preview = document.getElementById('preview');
 
-    if (input) {
+    let previewUrl = null;
+
+    if (input && preview) {
 
         input.addEventListener('change', function(e) {
 
             const file = e.target.files[0];
 
+            if (previewUrl) {
+
+                URL.revokeObjectURL(previewUrl);
+                previewUrl = null;
+
+            }
+
             if (file) {
 
-                preview.src =
-                    URL.createObjectURL(file);
+                previewUrl = URL.createObjectURL(file);
 
-                preview.style.display =
-                    'block';
+                preview.src = previewUrl;
+                preview.style.display = 'block';
+
+            } else {
+
+                preview.removeAttribute('src');
+                preview.style.display = 'none';
 
             }
 

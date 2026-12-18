@@ -4,10 +4,10 @@ from .models import (
     MedioPago,
     MovimientoCaja,
     HistorialMovimientoCaja,
-     ConceptoFacturacion,
-     DetalleMovimientoCaja,
+    ConceptoFacturacion,
+    ConceptoFacturacionSede,
+    DetalleMovimientoCaja,
 )
-
 
 @admin.register(MedioPago)
 class MedioPagoAdmin(admin.ModelAdmin):
@@ -271,7 +271,28 @@ class HistorialMovimientoCajaAdmin(admin.ModelAdmin):
             }
         ),
     )
+
+
+class ConceptoFacturacionSedeInline(admin.TabularInline):
+
+    model = ConceptoFacturacionSede
+
+    fields = (
+        "centro_medico",
+    )
+
+    extra = 1
+
+    verbose_name = "Sede habilitada"
+
+    verbose_name_plural = (
+        "Sedes habilitadas "
+        "(sin asignación: todas las sedes)"
+    )
+
+
     
+
 @admin.register(ConceptoFacturacion)
 class ConceptoFacturacionAdmin(admin.ModelAdmin):
 
@@ -279,6 +300,7 @@ class ConceptoFacturacionAdmin(admin.ModelAdmin):
         'asociado',
         'codigo',
         'descripcion',
+        'sedes_disponibles',
         'importe_particular',
         'tipo_concepto',
         'tipo_calculo',
@@ -301,6 +323,7 @@ class ConceptoFacturacionAdmin(admin.ModelAdmin):
         'tipo_concepto',
         'tipo_calculo',
         'proveedor',
+        'sedes_habilitadas__centro_medico',
     )
 
     ordering = (
@@ -319,6 +342,10 @@ class ConceptoFacturacionAdmin(admin.ModelAdmin):
         'importe_particular',
         'activo',
     )
+
+    inlines = [
+        ConceptoFacturacionSedeInline,
+    ]
 
     fieldsets = (
 
@@ -375,11 +402,35 @@ class ConceptoFacturacionAdmin(admin.ModelAdmin):
 
     )
 
+    def get_queryset(self, request):
+
+        return (
+            super()
+            .get_queryset(request)
+            .prefetch_related(
+                "sedes_habilitadas__centro_medico"
+            )
+        )
+
+    @admin.display(description="Sedes habilitadas")
+    def sedes_disponibles(self, obj):
+
+        sedes = [
+            relacion.centro_medico.nombre
+            for relacion in obj.sedes_habilitadas.all()
+        ]
+
+        if not sedes:
+            return "Todas las sedes"
+
+        return ", ".join(sedes)
+
     @admin.display(
         boolean=True,
         description="✓"
     )
     def asociado(self, obj):
+
         return obj.nomenclador is not None
 
     @admin.display(
@@ -403,6 +454,8 @@ class ConceptoFacturacionAdmin(admin.ModelAdmin):
             return obj.nomenclador.descripcion
 
         return "Sin nomenclador"
+
+
 
 @admin.register(DetalleMovimientoCaja)
 class DetalleMovimientoCajaAdmin(admin.ModelAdmin):
