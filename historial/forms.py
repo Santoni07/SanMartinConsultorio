@@ -55,4 +55,50 @@ class ConsultaMedicaForm(forms.ModelForm):
             
     
         }
-   
+
+
+# ======================================================
+# FORMULARIO DE MODIFICACIÓN DE CONSULTAS FINALIZADAS
+# ======================================================
+
+class ModificarConsultaMedicaForm(forms.ModelForm):
+
+    class Meta:
+
+        model = ConsultaMedica
+
+        fields = [
+            'motivo',
+            'examen_fisico',
+            'diagnostico',
+            'tratamiento',
+            'observaciones',
+        ]
+
+        widgets = {
+
+            'motivo': forms.TextInput(attrs={
+                'class': 'form-control'
+            }),
+
+            'examen_fisico': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 4
+            }),
+
+            'diagnostico': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 4
+            }),
+
+            'tratamiento': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 4
+            }),
+
+            'observaciones': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3
+            }),
+
+        }

@@ -52,3 +52,4 @@ tzdata==2025.2
 urllib3==2.5.0
 virtualenv==20.25.0
 webencodings==0.5.1
+reportlab==5.0.0
